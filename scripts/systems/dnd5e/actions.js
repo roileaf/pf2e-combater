@@ -17,6 +17,8 @@ import { readIntelLedger } from "../../rules/intel-ledger.js";
 import { componentEnabled } from "../../settings.js";
 import { dnd5eFlankingMode, flankedCritChance, flankedHitChance, flankingAlly, flankingReason, flankMoveCandidates } from "./flanking.js";
 import { opportunityAttackCandidate, reactionAcBonus, reactionKind, reactionTriggerText, scoreDnd5eReaction } from "./reactions.js";
+import { dnd5eConcentration } from "./economy.js";
+import { isDying } from "./economy.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
 import { extraAttackCount, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
 
@@ -233,7 +235,11 @@ function targetingFor(item, activity, role, range) {
     ...(area ? { type: sharedAreaType(area.type, units === "self"), distance: area.size } : {}),
     // A 5e cone is as wide at its end as it is long: about 53 degrees, not PF2e's 90.
     ...(area?.type === "cone" ? { angle: 53.13 } : {}),
-    selfCentered: Boolean(area) && units === "self" && !["cone", "line"].includes(area.type),
+    // Spirit Guardians and the like spare the creatures the caster chooses: allies inside don't count.
+    ...(area && /\b(designate any number of creatures|creatures of your choice|choose any number of creatures)\b/i.test(String(item?.system?.description?.value ?? "")) ? { enemiesOnly: true } : {}),
+    // A cone, line or cube "from self" starts at the caster's edge; only spheres and radii center on it.
+    selfCentered: Boolean(area) && units === "self" && !["cone", "line", "cube", "square"].includes(area.type),
+    ...(area && units === "self" && ["cube", "square"].includes(area.type) ? { cubeFromSelf: true } : {}),
     maxRange: range,
     targetCount: numeric(activity?.target?.affects?.count, area ? null : 1),
   };
@@ -293,10 +299,13 @@ function scoreSave(candidate, enemies, context = null) {
   const dc = candidate.dnd5e.saveDc;
   const ability = candidate.dnd5e.saveAbilities[0] ?? "dex";
   const average = candidate.averageDamage;
-  const halfOnSave = candidate.role === "save-damage";
+  const onSave = candidate.dnd5e?.damageOnSave ?? (candidate.role === "save-damage" ? "half" : "none");
+  const onSaveShare = onSave === "full" ? 1 : onSave === "none" ? 0 : 0.5;
   const saveOf = (enemy) => targetSaveBonus(enemy, ability, context);
-  const expectedOn = (enemy) => damageMultiplier(enemy, candidate.dnd5e?.damageTypes).multiplier
-    * average * (saveFailChance(dc, saveOf(enemy)) * (halfOnSave ? 0.5 : 1) + (halfOnSave ? 0.5 : 0));
+  const expectedOn = (enemy) => {
+    const fail = saveFailChance(dc, saveOf(enemy));
+    return damageMultiplier(enemy, candidate.dnd5e?.damageTypes).multiplier * average * (fail + (1 - fail) * onSaveShare);
+  };
   const placement = areaPlacementFor(candidate, context, enemies);
   if (placement) {
     if (!placement.enemies.length) return null;
@@ -335,12 +344,20 @@ function areaHitEstimate(candidate) {
   return 1;
 }
 
+// Dead, not dying: a monster or NPC at 0 HP, or anything with the Dead status. Healing can't help.
+function isDead(entry) {
+  const slugs = entry?.conditions?.slugs ?? [];
+  if (slugs.includes("dead")) return true;
+  const type = String(entry?.actor?.type ?? entry?.actor?.document?.type ?? entry?.type ?? "");
+  return type === "npc" && hpPercent(entry) <= 0;
+}
+
 function scoreHealing(candidate, context) {
   const self = contextActorDocument(context, { allowActorFallback: true });
   const pool = [
     ...(candidate.targetingProfile.self ? [] : contextAllies(context)),
     { ...(context?.profile ?? {}), id: context?.token?.id ?? self?.id, name: self?.name, distance: 0, hpPercent: context?.profile?.hp?.percent ?? 1, self: true },
-  ].filter((entry) => inRange(entry, candidate.targetingProfile.maxRange) || entry.self);
+  ].filter((entry) => (inRange(entry, candidate.targetingProfile.maxRange) || entry.self) && !isDead(entry));
   const hurt = pool.filter((entry) => hpPercent(entry) < 0.6)
     .toSorted((left, right) => hpPercent(left) - hpPercent(right))[0];
   if (!hurt) return null;
@@ -459,10 +476,18 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
     score += 12;
     reasons.push(t("Dnd5e.RechargeReason", "Recharge {range}: use it while it's ready.", { range: `${candidate.dnd5e.recharge}${Number(candidate.dnd5e.recharge) < 6 ? "–6" : ""}` }));
   }
-  // Concentration: casting a second concentration spell ends the first.
-  if (candidate.dnd5e.concentration && context?.dnd5e?.concentrating) {
-    score -= 25;
-    reasons.push(t("Dnd5e.EndsConcentration", "Ends your current concentration."));
+  // Concentration: recasting what's already up wastes the slot; a new one ends the old.
+  if (candidate.dnd5e.concentration) {
+    const concentration = dnd5eConcentration(contextActorDocument(context, { allowActorFallback: true }));
+    if (concentration.itemIds.has(candidate.item?.id)) {
+      score = Math.min(score, -200);
+      reasons.unshift(t("Dnd5e.AlreadyConcentrating", "Already concentrating on {name}.", { name: candidate.item?.name ?? candidate.name }));
+    } else if (concentration.active) {
+      score -= 25 + (concentration.names.length ? 10 : 0);
+      reasons.push(concentration.names.length
+        ? t("Dnd5e.EndsConcentrationOn", "Ends your concentration on {name}.", { name: concentration.names.join(", ") })
+        : t("Dnd5e.EndsConcentration", "Ends your current concentration."));
+    }
   }
   return {
     ...candidate,
@@ -525,11 +550,21 @@ function rechargeOf(item, activity) {
   return null;
 }
 
+// The activity that carries an area spell's damage when the cast itself only draws the area:
+// Spirit Guardians casts a 15-foot aura (utility) and rolls its damage from a second, save activity.
+function areaDamageSibling(item, activity) {
+  if (!areaOf(activity) || activityFormulas(activity).length || activity?.type === "heal") return null;
+  return collectionValues(item?.system?.activities).find((entry) => entry !== activity
+    && ["save", "damage"].includes(entry?.type) && activityFormulas(entry).length) ?? null;
+}
+
 function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
   const legendary = activity?.activation?.type === "legendary";
   const actionCost = legendary ? LEGENDARY_COST : activationCost(activity?.activation?.type);
   if (actionCost === null) return null;
-  const role = activityRole(item, activity);
+  // Priced with its damage activity; the cast is still what runs (and draws the area).
+  const damageSibling = areaDamageSibling(item, activity);
+  const role = damageSibling ? (damageSibling.type === "save" ? "save-damage" : "damage") : activityRole(item, activity);
   const range = activityRange(item, activity);
   const isSpell = item.type === "spell";
   const isWeaponAttack = activity.type === "attack" && activity.attack?.type?.classification === "weapon";
@@ -542,7 +577,7 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
   // posts itself (spending the points), then makes that weapon's attack, and is scored as it.
   const legendaryWeapon = legendary && activity.type === "utility" ? linkedAttackWeapon(actor, item) : null;
   const ready = weaponReady(item);
-  const average = averageActivityAmount(activity);
+  const average = averageActivityAmount(damageSibling ?? activity);
   const name = multiple && activity.name ? `${item.name}: ${activity.name}` : item.name;
   const spellLevel = isSpell ? numeric(item.system?.level, 0) : null;
   const concentration = Boolean(item.system?.properties?.has?.("concentration") || item.system?.duration?.concentration);
@@ -587,13 +622,15 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
       sequence: isWeaponAttack && attacksPerAction > 1
         ? Array.from({ length: attacksPerAction }, () => ({ itemId: item.id, activityId: activity.id, name: item.name }))
         : null,
-      saveDc: saveDc(activity),
-      saveAbilities: saveAbilities(activity),
+      saveDc: saveDc(damageSibling ?? activity),
+      saveAbilities: saveAbilities(damageSibling ?? activity),
       spellLevel,
       concentration,
       limitedUses: numeric(item.system?.uses?.max, 0) > 0,
       recharge: rechargeOf(item, activity),
-      damageTypes: damageTypesOf(activity),
+      damageTypes: damageTypesOf(damageSibling ?? activity),
+      // What a successful save still takes: "half" (Fireball), "none" (Sacred Flame), "full".
+      damageOnSave: (damageSibling ?? activity)?.damage?.onSave ?? null,
       ...(actionCost === REACTION_COST ? {
         reactionKind: reactionKind(item, activity, role),
         reactionTrigger: reactionTriggerText(item, activity),
@@ -837,7 +874,11 @@ export function readDnd5eActions(context) {
     const activities = collectionValues(item.system?.activities);
     if (!activities.length) return [];
     if (!isCombatItem(item)) return [];
-    return activities.map((activity) => activityCandidate(actor, item, activity, activities.length > 1, attacksPerAction))
+    // A damage activity that an area cast is priced with (Spirit Guardians) isn't an option of its own:
+    // on its own it would roll damage without casting the aura.
+    const pricedSiblings = new Set(activities.map((activity) => areaDamageSibling(item, activity)).filter(Boolean));
+    const shown = activities.filter((activity) => !pricedSiblings.has(activity));
+    return shown.map((activity) => activityCandidate(actor, item, activity, shown.length > 1, attacksPerAction))
       .filter(Boolean)
       // Gear and consumables only count when they do something in a fight (a potion heals, a
       // wand blasts); a rope's or waterskin's "use" isn't a combat option.
@@ -861,7 +902,9 @@ export function buildDnd5eCandidates(context) {
   const detected = readDnd5eActions(context);
   const profile = context?.profile ?? context?.actor?.profile ?? {};
   if (isIncapacitated(profile)) {
-    const reason = t("Dnd5e.Incapacitated", "Incapacitated: can't take actions.");
+    const reason = isDying(profile)
+      ? t("Dnd5e.Dying", "At 0 hit points: make a death saving throw instead.")
+      : t("Dnd5e.Incapacitated", "Incapacitated: can't take actions.");
     return { candidates: [], rejected: detected.map((action) => ({ action, reason })), detected, approachable: [] };
   }
   const candidates = [];

@@ -6,6 +6,14 @@
 
 - **D&D 5e area spells landed in the wrong place.** Running a planned area spell (Fireball, Burning Hands, a breath weapon) placed Combater's template at the planned spot, then dnd5e asked for a second one to be dragged by hand, and the spell hit only the one planned target. Now the template is placed once, exactly where the plan aimed it (named after the spell and tagged as dnd5e's own), every creature inside is targeted, and undo removes it.
 - **D&D 5e cones were too wide.** Cones were planned and drawn at PF2e's 90°; they now use the 5e width (as wide as they are long, about 53°).
+- **D&D 5e cube spells were never planned.** Thunderwave, Web, Faerie Fire and other cubes always found no targets. They're now placed on the grid: a cube "from self" touches the caster's space without covering it, and one cast at range is placed within range. The plan's spot carries to the step.
+- **Spirit Guardians and similar auras scored as useless.** The cast only draws the aura while the damage is on a second activity, so it read as a utility. It's now priced with that damage (sparing allies when the spell lets you), and the damage activity is no longer offered on its own.
+- **D&D 5e concentration was ignored.** Combater now reads what a creature is concentrating on: it won't recast a spell that's already running ("Already concentrating on Spirit Guardians"), and a new concentration spell says which one it would end.
+- **Two slot spells in one turn.** Auto-fill could add Healing Word as the bonus action to a turn with Fireball. A leveled spell as the action now rules out a leveled bonus-action spell (cantrips are still allowed).
+- **A legendary attack used up the creature's reaction.** The attack a legendary action makes (Tail Attack) posts its own card, which was read as an opportunity attack.
+- **Cantrips that deal nothing on a save** (Sacred Flame, Toll the Dead) were valued as if a success still took half damage; each save spell's own rule is used now.
+- **0 HP:** a dying character is no longer planned a full turn (it makes a death save), and dead monsters and NPCs aren't healed.
+- **2024 Extra Attack names:** "Two Extra Attacks" and "Three Extra Attacks" now make three and four attacks.
 
 ## [3.0.0]
 

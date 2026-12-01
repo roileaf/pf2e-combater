@@ -9,6 +9,7 @@ import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "
 import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
 import { createAreaRegionData } from "../area/region.js";
+import { computeAreaMarker } from "../action/builder/projection.js";
 import { brandTranslations, moduleTitle } from "../../system.js";
 import { t as translate } from "../../i18n.js";
 import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legendarySuggestionText } from "../../systems/dnd5e/legendary.js";
@@ -462,6 +463,10 @@ try {
   assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat)?.combatant.id, "cw", "an off-turn attack is an opportunity attack or a readied action");
   assert.equal(reactionCardSpend(reactionUsage("action", "o1"), trackingCombat), null, "the raider's own turn action isn't a reaction");
   assert.equal(reactionCardSpend(reactionUsage("bonus", "wt"), trackingCombat), null);
+  // A legendary Tail Attack: the feature's card, then the tail's own "action" card. Neither is a reaction.
+  assert.equal(reactionCardSpend(reactionUsage("legendary", "wt"), trackingCombat), null, "a legendary action isn't a reaction");
+  assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat), null, "the attack a legendary action makes isn't a reaction either");
+  assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat)?.combatant.id, "cw", "the next off-turn attack is an opportunity attack again");
   delete globalThis.game.combat;
 
   // --- Legendary suggestions -------------------------------------------------------------------------
@@ -686,6 +691,77 @@ try {
   assert.match(posted[0].content, /Akra studies Skeleton: 16 vs DC 10/);
   delete globalThis.ChatMessage;
   delete globalThis.game.messages;
+
+  // A cantrip that deals nothing on a successful save is worth less than one that halves.
+  const flame = (onSave) => {
+    const cantrip = spell({ id: `sf-${onSave}`, name: `Flame ${onSave}`, level: 0, type: "save", save: "dex", dc: 13, damage: "2d8" });
+    cantrip.system.activities.contents[0].damage = { onSave, parts: [] };
+    return buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [cantrip] } } }).candidates.find((candidate) => candidate.name === `Flame ${onSave}`);
+  };
+  assert.equal(flame("none").dnd5e.damageOnSave, "none");
+  assert.ok(flame("none").score < flame("half").score, "Sacred Flame: nothing on a success");
+
+  // 0 HP: a dying character only makes death saves; a dead ally isn't worth a heal.
+  const dying = buildDnd5eCandidates({ ...context, profile: { ...context.profile, hp: { percent: 0 } } });
+  assert.equal(dying.candidates.length, 0);
+  assert.match(dying.rejected[0].reason, /death saving throw/);
+  const deadNpc = { id: "dn", name: "Dead Guard", distance: 10, hpPercent: 0, actor: { type: "npc" } };
+  const dyingPc = { id: "dp", name: "Dying Fighter", distance: 10, hpPercent: 0, actor: { type: "character" } };
+  const healFor = (allies) => buildDnd5eCandidates({ ...context, allies }).candidates.find((candidate) => candidate.name === "Healing Word");
+  assert.equal(healFor([deadNpc]), undefined, "no healing for the dead");
+  assert.equal(healFor([deadNpc, dyingPc]).preferredTarget?.name, "Dying Fighter", "the dying character gets it");
+
+  assert.equal(extraAttackCount({ items: [{ name: "Extra Attack" }, { name: "Two Extra Attacks" }] }), 3, "2024: Two Extra Attacks");
+  assert.equal(extraAttackCount({ items: [{ name: "Three Extra Attacks" }] }), 4, "2024: Three Extra Attacks");
+
+  // Spirit Guardians: the cast draws the aura, the second activity rolls its damage. One option,
+  // priced with that damage; the damage activity on its own isn't offered.
+  const guardians = {
+    id: "sg", name: "Spirit Guardians", type: "spell", img: "",
+    system: {
+      level: 3, prepared: 1, method: "spell", properties: new Set(["concentration"]),
+      description: { value: "<p>You can designate any number of creatures you can see to be unaffected by it.</p>" },
+      activities: activities([
+        { id: "cast", type: "utility", activation: { type: "action" }, range: { units: "self" }, target: { affects: { type: "creature" }, template: { type: "radius", size: 15 } }, labels: {} },
+        { id: "dmg", type: "save", activation: { type: "action" }, range: { units: "spec" }, save: { ability: new Set(["wis"]), dc: { value: 13 } }, damage: { onSave: "half", parts: [] }, labels: { damages: [{ formula: "3d8" }] }, target: { affects: { type: "creature" }, template: { type: "" } } },
+      ]),
+    },
+  };
+  const guardianOptions = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [guardians], system: { spells: { spell3: { value: 1, max: 1, level: 3 } } } } } }).detected.filter((candidate) => candidate.item?.id === "sg");
+  assert.equal(guardianOptions.length, 1, "one Spirit Guardians option");
+  assert.equal(guardianOptions[0].name, "Spirit Guardians");
+  assert.equal(guardianOptions[0].activityId, "cast", "the cast runs (it draws the aura)");
+  assert.equal(guardianOptions[0].role, "save-damage");
+  assert.equal(guardianOptions[0].dnd5e.saveDc, 13);
+  assert.ok(guardianOptions[0].averageDamage > 13, "priced with the damage activity's 3d8");
+  assert.equal(guardianOptions[0].targetingProfile.enemiesOnly, true, "the caster spares allies");
+
+  // Cubes: a Thunderwave from self isn't centered on the caster, and its planned spot carries to the step.
+  const thunderwave = spell({ id: "tw", name: "Thunderwave", level: 1, type: "save", save: "con", dc: 13, damage: "2d8" });
+  Object.assign(thunderwave.system.activities.contents[0], { range: { units: "self" }, target: { affects: { type: "creature" }, template: { type: "cube", size: 15 } } });
+  const twCandidate = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [thunderwave] } } }).detected.find((candidate) => candidate.name === "Thunderwave");
+  assert.equal(twCandidate.targetingProfile.selfCentered, false);
+  assert.equal(twCandidate.targetingProfile.cubeFromSelf, true);
+  const cubeMarker = computeAreaMarker({ token: { id: "t1", center: { x: 0, y: 0 } } }, { ...twCandidate, activityProfile: { areaPlacementCenter: { x: 200, y: 50 } } });
+  assert.deepEqual({ shape: cubeMarker.shape, center: cubeMarker.center, distance: cubeMarker.distance }, { shape: "cube", center: { x: 200, y: 50 }, distance: 15 });
+
+  // One leveled spell a turn: Fireball as the action leaves no room for a Healing Word.
+  const fireballStep = { id: "fb3", name: "Fireball", actionCost: 1, score: 300, dnd5e: { spellLevel: 3 } };
+  const healingBonus = { id: "hw1", name: "Healing Word", actionCost: "bonus", score: 80, available: true, dnd5e: { spellLevel: 1 } };
+  const shillelagh = { id: "sh0", name: "Shillelagh", actionCost: "bonus", score: 20, available: true, dnd5e: { spellLevel: 0 } };
+  assert.deepEqual(withDnd5eBonusActions([{ steps: [fireballStep], score: 300 }], [healingBonus, shillelagh])[0].steps.map((step) => step.name), ["Fireball", "Shillelagh"], "no second slot spell");
+  assert.deepEqual(withDnd5eBonusActions([{ steps: [{ id: "fbolt", name: "Fire Bolt", actionCost: 1, score: 50, dnd5e: { spellLevel: 0 } }], score: 50 }], [healingBonus])[0].steps.map((step) => step.name), ["Fire Bolt", "Healing Word"], "a cantrip leaves room for Healing Word");
+
+  // --- Concentration --------------------------------------------------------------------------------------
+  const bless = spell({ id: "bless", name: "Bless", level: 1, type: "utility" });
+  bless.system.properties = new Set(["concentration"]);
+  const blessed = (concentrationItems) => buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [bless], concentration: { items: new Set(concentrationItems), effects: new Set() } } } });
+  const blessScore = (items) => { const b = blessed(items); return [...b.candidates, ...b.rejected.map((entry) => entry.action)].find((candidate) => candidate.name === "Bless"); };
+  const freshBless = blessScore([]);
+  const recast = blessScore([bless]);
+  assert.ok(recast.score <= -200 && /Already concentrating on Bless/.test(recast.reasons.join(" ")), "don't recast a running concentration spell");
+  const swap = blessScore([{ id: "web", name: "Web" }]);
+  assert.ok(swap.score < freshBless.score && swap.reasons.some((reason) => /Ends your concentration on Web/.test(reason)), "a new concentration spell ends the old one");
 
   // --- Naming ----------------------------------------------------------------------------------------------
   assert.equal(moduleTitle(), "Combater", "a 5e world calls it Combater");

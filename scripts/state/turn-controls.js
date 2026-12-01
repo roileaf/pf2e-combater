@@ -119,9 +119,28 @@ export function reactionCardSpend(message, combat = globalThis.game?.combat) {
 
 // D&D 5e: a usage card for a reaction spends it; so does an action used outside the creature's own
 // turn (an Opportunity Attack, or the action it readied).
+// A legendary action's card, by speaker: the attack or spell it makes posts its own "action" card
+// right after, which is part of the legendary action, not a reaction.
+const legendaryCards = new Map();
+const LEGENDARY_FOLLOW_UP_MS = 15000;
+
+function speakerKey(message) {
+  return message?.speaker?.token ?? message?.speaker?.actor ?? null;
+}
+
 function dnd5eReactionCard(message, combat) {
+  if (message?.system?.activation?.type === "legendary") {
+    const key = speakerKey(message);
+    if (key) legendaryCards.set(key, Date.now());
+    return false;
+  }
   const spend = readDnd5eChatAction(message);
   if (!spend) return false;
+  const legendaryAt = legendaryCards.get(speakerKey(message));
+  if (spend.cost === 1 && legendaryAt && Date.now() - legendaryAt < LEGENDARY_FOLLOW_UP_MS) {
+    legendaryCards.delete(speakerKey(message));
+    return false;
+  }
   if (spend.cost === REACTION_COST) return true;
   if (spend.cost !== 1) return false;
   const active = combat?.combatant;

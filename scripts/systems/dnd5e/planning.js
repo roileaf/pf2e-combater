@@ -128,6 +128,12 @@ export function bestBonusActions(candidates, count = 1) {
     .slice(0, Math.max(0, count));
 }
 
+// A spell cast with a spell slot (level 1+).
+function leveledSpell(step) {
+  const level = Number(step?.dnd5e?.spellLevel ?? step?.action?.dnd5e?.spellLevel);
+  return Number.isFinite(level) && level > 0;
+}
+
 export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, reservedSteps = [] } = {}) {
   const reservedBonus = reservedSteps.filter((step) => isBonusCost(step?.actionCost ?? step?.action?.actionCost)).length;
   const open = Math.max(0, bonusActions - reservedBonus);
@@ -138,7 +144,11 @@ export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, res
     const left = Math.max(0, open - spent);
     if (!left) return plan;
     const used = new Set((plan.steps ?? []).map(key));
-    const added = bestBonusActions(candidates.filter((candidate) => !used.has(key(candidate))), left);
+    // One leveled spell a turn: a slot spell as the action rules out a slot spell as the bonus
+    // action (2014: only a cantrip goes with a bonus action spell; 2024: one spell slot per turn).
+    const slotSpellPlanned = [...(plan.steps ?? []), ...reservedSteps].some(leveledSpell);
+    const added = bestBonusActions(candidates.filter((candidate) => !used.has(key(candidate))
+      && !(slotSpellPlanned && leveledSpell(candidate))), left);
     if (!added.length) return plan;
     const gained = added.reduce((sum, candidate) => sum + Number(candidate.score), 0);
     return {

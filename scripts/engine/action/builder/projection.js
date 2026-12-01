@@ -43,6 +43,13 @@ export function computeAreaMarker(context, action) {
     };
   }
 
+  // A cube (D&D 5e: Thunderwave, Web) sits where the plan put its center; no rotation.
+  if (type === "cube" || type === "square") {
+    const center = numericPoint(activityProfile.areaPlacementCenter);
+    if (!center) return null;
+    return { shape: type, center, distance, width, rotation: 0, originTokenId, label: areaMarkerLabel(type, distance) };
+  }
+
   if (type === "burst") {
     const center = numericPoint(activityProfile.areaPlacementCenter);
     if (!center) return null;

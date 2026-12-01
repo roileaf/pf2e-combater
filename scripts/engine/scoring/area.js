@@ -348,6 +348,77 @@ function burstAreaPlacements(action, context, origin, enemyValues, allyValues, m
     .toSorted(comparePlacements);
 }
 
+// Cubes (D&D 5e: Thunderwave, Web, Faerie Fire). A cube sits on the grid, so its center is on a
+// half-square step; a creature is inside when any square of its footprint is. One placed at range
+// may center anywhere within the cast range; one "originating from you" touches the caster's space
+// without covering it.
+function feetPerPixel() {
+  const gridSize = canvasGridSize();
+  return Number.isFinite(gridSize) && gridSize > 0 ? (canvasGridDistance() || 5) / gridSize : null;
+}
+
+function entityInCube(center, size, entity) {
+  const scale = feetPerPixel();
+  if (!scale) return false;
+  const half = size / 2;
+  return entityFootprintPoints(entity).some((point) =>
+    Math.abs(point.x - center.x) * scale < half && Math.abs(point.y - center.y) * scale < half);
+}
+
+function cubeTouchesCaster(context, origin, center, size) {
+  const scale = feetPerPixel();
+  if (!scale) return false;
+  const footprint = movementFootprintCentersForToken(origin, context?.token, canvasGridSize());
+  const casterHalf = (Math.max(1, Math.sqrt(footprint.length || 1)) * (canvasGridDistance() || 5)) / 2;
+  const dx = Math.abs(center.x - origin.x) * scale;
+  const dy = Math.abs(center.y - origin.y) * scale;
+  const reach = size / 2 + casterHalf;
+  const epsilon = 0.01;
+  // Within the caster's reach box (touching) but not over the caster's own space.
+  return Math.max(dx, dy) <= reach + epsilon && (dx >= reach - epsilon || dy >= reach - epsilon);
+}
+
+function cubeCandidateCenters(context, origin, enemyValues, size, fromSelf) {
+  const gridSize = canvasGridSize();
+  const scale = feetPerPixel();
+  if (!scale || !Number.isFinite(gridSize) || gridSize <= 0) return [];
+  const step = gridSize / 2;
+  const snap = (value) => Math.round(value / step) * step;
+  const spanPixels = (size / scale) / 2 + gridSize;
+  const anchors = fromSelf ? [origin] : enemyValues.map(targetCenter).filter(Boolean);
+  const seen = new Set();
+  const centers = [];
+  for (const anchor of anchors) {
+    const steps = Math.ceil(spanPixels / step) + (fromSelf ? 2 : 0);
+    for (let ix = -steps; ix <= steps; ix += 1) {
+      for (let iy = -steps; iy <= steps; iy += 1) {
+        const center = { x: snap(anchor.x + ix * step), y: snap(anchor.y + iy * step) };
+        const key = `${center.x},${center.y}`;
+        if (seen.has(key) || centers.length >= MAX_GRID_CANDIDATES) continue;
+        seen.add(key);
+        if (fromSelf ? !cubeTouchesCaster(context, origin, center, size) : false) continue;
+        centers.push(center);
+      }
+    }
+  }
+  return centers;
+}
+
+function cubeAreaPlacements(action, context, origin, enemyValues, allyValues, maxCastRange) {
+  const size = areaRegionDistance(action, null, 15);
+  const fromSelf = action?.targetingProfile?.cubeFromSelf === true;
+  const evaluate = placementEvaluator(action, context, enemyValues);
+  return cubeCandidateCenters(context, origin, enemyValues, size, fromSelf)
+    .filter((center) => fromSelf || (centerWithinCastRange(origin, center, maxCastRange) && !pathBlocked(origin, center)))
+    .map((center) => {
+      const enemies = enemyValues.filter((enemy) => entityInCube(center, size, enemy));
+      const allies = allyValues.filter((ally) => entityInCube(center, size, ally));
+      return { center, centerTarget: null, enemies, allies, score: evaluate(enemies, allies) };
+    })
+    .filter((placement) => placement.enemies.length > 0)
+    .toSorted(comparePlacements);
+}
+
 function entitiesInArea(action, values, center = null) {
   const distance = areaRegionDistance(action, null, 30);
   if (center) {
@@ -401,6 +472,15 @@ export function scoredAreaPlacement(action, context, { enemyValues = [], allyVal
   if (["cone", "line"].includes(type) && origin) {
     const placements = directionalAreaPlacements(type, action, context, origin, enemyValues, allyValues, maxCastRange);
     return bestPlacementWithOptions(action, placements, enemyValues, allyValues) ?? emptyPlacement(action);
+  }
+
+  if (type === "cube" && origin) {
+    // A cube placed at range can catch the caster; one from self never does.
+    const self = context?.token?.center ? context.token : null;
+    const allies = self && action?.targetingProfile?.cubeFromSelf !== true && !allyValues.includes(self) && action?.targetingProfile?.enemiesOnly !== true
+      ? [...allyValues, self] : allyValues;
+    const placements = cubeAreaPlacements(action, context, origin, enemyValues, allies, maxCastRange);
+    return bestPlacementWithOptions(action, placements, enemyValues, allies) ?? emptyPlacement(action);
   }
 
   if (!["burst", "emanation"].includes(type)) {
