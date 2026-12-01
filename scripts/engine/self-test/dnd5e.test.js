@@ -12,6 +12,8 @@ import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legenda
 import { legendarySuggestionView } from "../../ui/panel/view-model.js";
 import { resolveTacticPersonality } from "../../rules/tactic-personality.js";
 import { dnd5eClassIdentifiers } from "../../systems/dnd5e/tactics.js";
+import { damageMultiplier, dnd5eDefensiveMeta, dnd5eIntelFacts, executeDnd5eStudy, expectedDefenses, studyDc, studySkill } from "../../systems/dnd5e/intel.js";
+import { describeIntelChanges, intelCategoryLabel } from "../../rules/intel-ledger.js";
 import { applyFlankingToAttackRoll, flankedHitChance, flankingAlly, flankMoveCandidates } from "../../systems/dnd5e/flanking.js";
 import { bestDnd5eReaction, clearDnd5eReactionTriggers, reactionAcBonus, reactionKind, recordDnd5eReactionTrigger, REACTION_KIND } from "../../systems/dnd5e/reactions.js";
 
@@ -579,6 +581,85 @@ try {
   assert.equal(applyFlankingToAttackRoll(rollConfig(), { targets: [goblinToken] }), null, "a stunned ally can't flank");
   delete globalThis.canvas;
   delete globalThis.game.settings;
+
+  // --- Intel ---------------------------------------------------------------------------------------------
+  const skeletonSheet = {
+    id: "skel", name: "Skeleton", type: "npc", uuid: "Actor.skel",
+    items: [weapon({ id: "ssword", name: "Shortsword", toHit: 4, damage: "1d6 + 2" }), featItem("undead-nature", "Undead Nature")],
+    system: {
+      details: { cr: 0.25, type: { value: "undead" } },
+      attributes: { ac: { value: 13 }, hp: { value: 13, max: 13 }, senses: { ranges: { darkvision: 60 } } },
+      abilities: { str: { save: { value: 0 } }, dex: { save: { value: 2 } }, con: { save: { value: 2 } }, int: { save: { value: -2 } }, wis: { save: { value: -1 } }, cha: { save: { value: -3 } } },
+      skills: { prc: { passive: 9 } },
+      traits: { size: "med", dv: { value: new Set(["bludgeoning"]) }, dr: { value: new Set() }, di: { value: new Set(["poison"]) }, ci: { value: new Set(["poisoned", "exhaustion"]) }, languages: { value: new Set(), custom: "understands the languages it knew in life" } },
+    },
+  };
+  const skeletonFacts = dnd5eIntelFacts({ actor: { document: skeletonSheet } });
+  assert.deepEqual(skeletonFacts.saves.map((entry) => entry.label), ["AC 13", "STR save +0", "DEX save +2", "CON save +2", "INT save -2", "WIS save -1", "CHA save -3"]);
+  assert.deepEqual(skeletonFacts.weaknesses.map((entry) => entry.id), ["bludgeoning"], "vulnerabilities fill the Weaknesses category");
+  assert.deepEqual(skeletonFacts.immunities.map((entry) => entry.id), ["poison", "poisoned", "exhaustion"], "damage and condition immunities");
+  assert.equal(skeletonFacts.perception[0].label, "Passive Perception 9");
+  assert.equal(skeletonFacts.strikes[0].label, "Shortsword");
+  assert.equal(skeletonFacts.passives[0].label, "Undead Nature");
+  assert.ok(skeletonFacts.senses[0].label.includes("60 ft"));
+  assert.equal(intelCategoryLabel("saves"), "AC & Saves", "5e names for the shared categories");
+  assert.ok(describeIntelChanges(skeletonSheet, { ledger: { saves: ["ac"] } }).some((change) => change.text === "AC & Saves: AC 13"));
+
+  // What a player's plan may use: only the known facts.
+  const knownOnly = dnd5eDefensiveMeta(skeletonSheet, { canSee: false, known: (category, id) => (category === "saves" && id === "dex") || (category === "weaknesses" && id === "bludgeoning") });
+  assert.equal(knownOnly.ac, null, "AC not known");
+  assert.deepEqual(knownOnly.saves, { dex: 2 });
+  assert.deepEqual(knownOnly.weaknesses.map((entry) => entry.type), ["bludgeoning"]);
+  assert.equal(knownOnly.immunities.length, 0);
+  assert.equal(knownOnly.dnd5eCr, null, "identity unknown: no CR");
+  assert.equal(dnd5eDefensiveMeta(skeletonSheet, { canSee: true }).ac, 13);
+  assert.deepEqual(expectedDefenses(0.25), { ac: 13, save: 2 });
+  assert.deepEqual(expectedDefenses(10), { ac: 17, save: 3 });
+
+  // Unknown AC: estimated from the party's level, not read off the sheet.
+  const unknownSkeleton = { id: "us", name: "Skeleton", distance: 5, hpPercent: 1, ac: null, saves: {}, creatureType: "undead", actor: { type: "npc" } };
+  const levelTenContext = { ...context, actor: { document: { ...actor, type: "character", system: { ...actor.system, details: { level: 10 } } } }, enemies: [unknownSkeleton] };
+  const estimated = buildDnd5eCandidates(levelTenContext).candidates.find((candidate) => candidate.name === "Longsword");
+  assert.match(estimated.reason, /^45% to hit/, "+5 against an assumed AC 17 (CR 10)");
+  const identified = buildDnd5eCandidates({ ...levelTenContext, enemies: [{ ...unknownSkeleton, dnd5eCr: 0.25 }] }).candidates.find((candidate) => candidate.name === "Longsword");
+  assert.match(identified.reason, /^65% to hit/, "identified as CR 1/4: assumed AC 13");
+
+  // Damage defenses: vulnerable doubles, resistant halves, immune zeroes.
+  assert.equal(damageMultiplier({ name: "Skeleton", weaknesses: [{ type: "bludgeoning" }] }, ["bludgeoning"]).multiplier, 2);
+  assert.equal(damageMultiplier({ name: "Imp", resistances: [{ type: "cold" }] }, ["cold"]).multiplier, 0.5);
+  assert.equal(damageMultiplier({ name: "Skeleton", immunities: [{ type: "poison" }] }, ["poison"]).multiplier, 0);
+  assert.equal(damageMultiplier({ name: "Skeleton", immunities: [{ type: "poisoned", condition: true }] }, ["poison"]).multiplier, 1, "a condition immunity isn't a damage immunity");
+  const mace = weapon({ id: "mace", name: "Mace", toHit: 5, damage: "1d6 + 3" });
+  mace.system.activities.contents[0].damage = { parts: [{ types: new Set(["bludgeoning"]) }] };
+  const vsSkeleton = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [mace] } }, enemies: [{ ...unknownSkeleton, ac: 13, weaknesses: [{ type: "bludgeoning" }] }] }).candidates.find((candidate) => candidate.name === "Mace");
+  assert.ok(vsSkeleton.reasons.includes("Skeleton is vulnerable to bludgeoning: double damage."));
+  assert.deepEqual(vsSkeleton.dnd5e.damageTypes, ["bludgeoning"]);
+
+  // Study: the skill for the type, DC 10 + CR.
+  assert.equal(studySkill("undead"), "rel");
+  assert.equal(studySkill("beast"), "nat");
+  assert.equal(studyDc(0.25), 10);
+  assert.equal(studyDc(17), 27);
+  const scholar = { ...actor, type: "character", hasPlayerOwner: true, system: { ...actor.system, skills: { rel: { total: 5 } } } };
+  globalThis.game.settings = { get: () => undefined };
+  const studied = buildDnd5eCandidates({ ...context, actor: { document: scholar }, enemies: [{ ...unknownSkeleton, intelLedger: {} }] });
+  const study = [...studied.candidates, ...studied.rejected.map((entry) => entry.action)].find((candidate) => candidate.id === "dnd5e-study");
+  assert.ok(study, "Study is offered with Intel on");
+  assert.equal(study.actionCost, 1);
+  assert.ok(study.score > 0, "a mostly unknown creature is worth studying");
+  assert.match(study.reason, /Study Skeleton/);
+  const knownStudy = buildDnd5eCandidates({ ...context, actor: { document: scholar }, enemies: [{ ...unknownSkeleton, intelLedger: { identity: true, saves: true, weaknesses: true, resistances: true, immunities: true } }] });
+  assert.ok([...knownStudy.candidates, ...knownStudy.rejected.map((entry) => entry.action)].find((candidate) => candidate.id === "dnd5e-study").score < 0, "nothing left to learn");
+  delete globalThis.game.settings;
+  const posted = [];
+  globalThis.ChatMessage = { create: async (data) => { posted.push(data); return { id: "card" }; }, getSpeaker: () => ({}) };
+  globalThis.game.messages = { contents: [{ id: "roll" }] };
+  const studyRun = await executeDnd5eStudy({ actor: { document: { ...scholar, name: "Akra", rollSkill: async (config) => { assert.equal(config.skill, "rel"); assert.equal(config.target, 10); return [{ total: 16 }]; } } } }, { dnd5e: {} }, { token: { name: "Skeleton", actor: skeletonSheet } });
+  assert.equal(studyRun.outcome, "great", "16 beats DC 10 by 5 or more");
+  assert.deepEqual(studyRun.messageIds, ["roll", "card"], "undo removes the roll and the card");
+  assert.match(posted[0].content, /Akra studies Skeleton: 16 vs DC 10/);
+  delete globalThis.ChatMessage;
+  delete globalThis.game.messages;
 
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };

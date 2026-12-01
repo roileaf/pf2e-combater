@@ -2175,7 +2175,21 @@
       "FlankingBonus": "Flanking {name} with {ally}: +2 to hit.",
       "FlankingAdvantage": "Flanking {name} with {ally}: advantage.",
       "FlankMoveReason": "Move opposite {ally} to flank {name}.",
-      "FlankMove": "Move to flank {name}"
+      "FlankMove": "Move to flank {name}",
+      "IntelAc": "AC {ac}",
+      "IntelSave": "{ability} save {mod}",
+      "IntelPassive": "Passive Perception {value}",
+      "ImmuneNote": "{name} is immune to {type}.",
+      "VulnerableNote": "{name} is vulnerable to {type}: double damage.",
+      "ResistNote": "{name} resists {type}: half damage.",
+      "StudyReason": "Study {name} ({skill} {bonus}): learn its defenses before committing.",
+      "StudyKnown": "The party already knows {name} well.",
+      "Study": "Study",
+      "StudyNoTarget": "Choose a creature to study.",
+      "StudyNoRoll": "The check wasn't rolled.",
+      "StudyFailed": "{actor} studies {target}: {total} vs DC {dc}, nothing useful.",
+      "StudyGreat": "{actor} studies {target}: {total} vs DC {dc}, beats it by 5 or more. GM: reveal what they learn in Intel (identity, defenses and more).",
+      "StudySucceeded": "{actor} studies {target}: {total} vs DC {dc}, success. GM: reveal what they learn in Intel."
     }
   }
 }

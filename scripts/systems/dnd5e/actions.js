@@ -12,6 +12,9 @@ import { collectionValues } from "../../foundry-data.js";
 import { t } from "../../i18n.js";
 import { tacticPersonalityAdjustment } from "../../rules/tactic-personality.js";
 import { dnd5eClassTacticAdjustment } from "./tactics.js";
+import { damageMultiplier, estimatedCr, expectedDefenses, studyCandidate } from "./intel.js";
+import { readIntelLedger } from "../../rules/intel-ledger.js";
+import { componentEnabled } from "../../settings.js";
 import { dnd5eFlankingMode, flankedCritChance, flankedHitChance, flankingAlly, flankingReason, flankMoveCandidates } from "./flanking.js";
 import { opportunityAttackCandidate, reactionAcBonus, reactionKind, reactionTriggerText, scoreDnd5eReaction } from "./reactions.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
@@ -96,14 +99,18 @@ export function saveFailChance(dc, saveBonus) {
   return 1 - d20Chance(Number(saveBonus) || 0, Number(dc) || 10);
 }
 
-function targetAc(target) {
-  return numeric(target?.ac ?? target?.defenses?.ac ?? target?.actor?.system?.attributes?.ac?.value, 12);
+// AC and saves: the board entry's (the sheet for the GM, what the party knows for a player), else
+// the typical value for the creature's apparent challenge.
+function targetAc(target, context = null) {
+  const known = numeric(target?.ac ?? target?.defenses?.ac ?? target?.actor?.system?.attributes?.ac?.value ?? target?.actor?.document?.system?.attributes?.ac?.value, null);
+  return known ?? expectedDefenses(estimatedCr(context, target)).ac;
 }
 
-function targetSaveBonus(target, ability) {
-  const actor = target?.actor ?? target?.token?.actor ?? null;
+function targetSaveBonus(target, ability, context = null) {
+  if (Number.isFinite(Number(target?.saves?.[ability]))) return Number(target.saves[ability]);
+  const actor = target?.actor?.document ?? target?.actor ?? target?.token?.actor ?? null;
   const save = actor?.system?.abilities?.[ability]?.save;
-  return numeric(save?.value ?? save, 0);
+  return numeric(save?.value ?? save, null) ?? expectedDefenses(estimatedCr(context, target)).save;
 }
 
 function targetHp(target) {
@@ -250,18 +257,19 @@ function scoreAttack(candidate, enemies, context = null) {
   const mode = context && candidate.activityType === "attack" && !candidate.isRanged ? dnd5eFlankingMode() : "off";
   let best = null;
   for (const enemy of enemies) {
-    const ac = targetAc(enemy);
+    const ac = targetAc(enemy, context);
     const ally = mode !== "off" ? flankingAlly(context, enemy) : null;
+    const defense = damageMultiplier(enemy, candidate.dnd5e?.damageTypes);
     const flank = ally ? mode : "off";
     // A critical doubles the dice; approximate as +half the average on a natural 20.
     const crit = flankedCritChance(flank);
-    const expected = attacks.reduce((sum, attack) => sum + attack.average * (flankedHitChance(hitChance(attack.bonus, ac), flank) + crit * 0.5), 0);
+    const expected = defense.multiplier * attacks.reduce((sum, attack) => sum + attack.average * (flankedHitChance(hitChance(attack.bonus, ac), flank) + crit * 0.5), 0);
     const chance = flankedHitChance(hitChance(attacks[0].bonus, ac), flank);
     const hp = targetHp(enemy);
     const kill = hp !== null && hp > 0 && expected >= hp ? 15 : 0;
     const finisher = (1 - hpPercent(enemy)) * 10;
     const score = expected * POINTS_PER_HP + kill + finisher;
-    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length, flank: ally ? flankingReason(enemy, ally, flank) : "" };
+    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length, flank: ally ? flankingReason(enemy, ally, flank) : "", defenseNote: defense.note };
   }
   return best;
 }
@@ -284,7 +292,9 @@ function scoreSave(candidate, enemies, context = null) {
   const ability = candidate.dnd5e.saveAbilities[0] ?? "dex";
   const average = candidate.averageDamage;
   const halfOnSave = candidate.role === "save-damage";
-  const expectedOn = (enemy) => average * (saveFailChance(dc, targetSaveBonus(enemy, ability)) * (halfOnSave ? 0.5 : 1) + (halfOnSave ? 0.5 : 0));
+  const saveOf = (enemy) => targetSaveBonus(enemy, ability, context);
+  const expectedOn = (enemy) => damageMultiplier(enemy, candidate.dnd5e?.damageTypes).multiplier
+    * average * (saveFailChance(dc, saveOf(enemy)) * (halfOnSave ? 0.5 : 1) + (halfOnSave ? 0.5 : 0));
   const placement = areaPlacementFor(candidate, context, enemies);
   if (placement) {
     if (!placement.enemies.length) return null;
@@ -292,12 +302,12 @@ function scoreSave(candidate, enemies, context = null) {
     const expected = caught.reduce((sum, enemy) => sum + expectedOn(enemy), 0);
     // Friendly fire: allies caught pay the same expected damage, weighted up.
     const friendly = placement.allies.reduce((sum, ally) => sum + average * 0.6, 0);
-    const control = candidate.role === "debuff" ? caught.reduce((sum, enemy) => sum + 25 * saveFailChance(dc, targetSaveBonus(enemy, ability)), 0) : 0;
+    const control = candidate.role === "debuff" ? caught.reduce((sum, enemy) => sum + 25 * saveFailChance(dc, saveOf(enemy)), 0) : 0;
     const lead = caught[0];
     return {
       enemy: lead,
       score: (expected - friendly * 1.5) * POINTS_PER_HP + control,
-      chance: saveFailChance(dc, targetSaveBonus(lead, ability)),
+      chance: saveFailChance(dc, saveOf(lead)),
       expected,
       areaHits: caught.length,
       alliesHit: placement.allies.length,
@@ -307,11 +317,11 @@ function scoreSave(candidate, enemies, context = null) {
   const hits = candidate.targetingProfile.area ? Math.max(1, Math.min(enemies.length, areaHitEstimate(candidate))) : 1;
   let best = null;
   for (const enemy of enemies) {
-    const fail = saveFailChance(dc, targetSaveBonus(enemy, ability));
+    const fail = saveFailChance(dc, saveOf(enemy));
     const expected = expectedOn(enemy) * hits;
     const controlValue = candidate.role === "debuff" ? 25 * fail : 0;
     const score = expected * POINTS_PER_HP + controlValue + (1 - hpPercent(enemy)) * 6;
-    if (!best || score > best.score) best = { enemy, score, chance: fail, expected };
+    if (!best || score > best.score) best = { enemy, score, chance: fail, expected, defenseNote: damageMultiplier(enemy, candidate.dnd5e?.damageTypes).note };
   }
   return best;
 }
@@ -416,6 +426,7 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
         reasons.push(t("Dnd5e.DamageReason", "About {damage} damage to {name}.", { damage: Math.round(best.expected), name: best.enemy.name }));
       }
       if (best.flank) reasons.push(best.flank);
+      if (best.defenseNote) reasons.push(best.defenseNote);
       break;
     }
     case "healing": {
@@ -496,6 +507,14 @@ function isCombatItem(item) {
   return false;
 }
 
+// The damage types an activity deals ("fire", "slashing"), for resistances.
+function damageTypesOf(activity) {
+  const types = new Set();
+  for (const part of activity?.damage?.parts ?? []) for (const type of part?.types ?? []) types.add(String(type));
+  for (const label of activity?.labels?.damages ?? []) if (label?.damageType) types.add(String(label.damageType));
+  return [...types];
+}
+
 function rechargeOf(item, activity) {
   for (const uses of [activity?.uses, item?.system?.uses]) {
     const recovery = collectionValues(uses?.recovery).find((entry) => entry?.period === "recharge");
@@ -572,6 +591,7 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
       concentration,
       limitedUses: numeric(item.system?.uses?.max, 0) > 0,
       recharge: rechargeOf(item, activity),
+      damageTypes: damageTypesOf(activity),
       ...(actionCost === REACTION_COST ? {
         reactionKind: reactionKind(item, activity, role),
         reactionTrigger: reactionTriggerText(item, activity),
@@ -709,6 +729,9 @@ function scoreGenericBase(context, candidate) {
       // Moving costs no action in 5e. Not negative: the planner ranks any plan with a negative step
       // below every clean plan, which would bury "Move, then Multiattack" under a weak ranged shot.
       return { ...candidate, score: 0, reason: t("Dnd5e.MoveReason", "Move up to your speed.") };
+    case "dnd5e-study":
+      // Priced when it was built (what the party doesn't know, how good the roller is).
+      return candidate;
     case "dnd5e-dash":
       return { ...candidate, score: -8, reason: t("Dnd5e.DashReason", "Double your movement this turn.") };
     case "dnd5e-dodge": {
@@ -821,6 +844,13 @@ export function readDnd5eActions(context) {
   // Every creature can make an Opportunity Attack with a melee weapon.
   const opportunity = opportunityAttackCandidate(fromItems);
   const generic = genericCandidates(context);
+  // Study (2024): the 5e Recall Knowledge, when Intel is on.
+  const study = componentEnabled("intel")
+    ? studyCandidate(context, { ...generic[0], movementAction: undefined, movementFeet: undefined, activityProfile: {} }, {
+      readLedger: (enemy) => enemy?.intelLedger ?? readIntelLedger(enemy?.actor?.document ?? enemy?.actor),
+    })
+    : null;
+  if (study) generic.push(study);
   return [...generic, ...flankMoves(context, generic, fromItems), ...fromItems, ...(opportunity ? [opportunity] : [])];
 }
 

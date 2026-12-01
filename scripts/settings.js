@@ -92,8 +92,6 @@ export function minimalHiddenParts() {
 const COMPONENT_SETTINGS = { tracker: SETTINGS.componentTracker, planner: SETTINGS.componentPlanner, intel: SETTINGS.componentIntel };
 
 export function componentEnabled(name) {
-  // Intel (Recall Knowledge, known creatures) reads PF2e creature data and rules: not on D&D 5e yet.
-  if (name === "intel" && isDnd5e()) return false;
   const key = COMPONENT_SETTINGS[name];
   return key ? settingOrDefault(key, true) !== false : true;
 }

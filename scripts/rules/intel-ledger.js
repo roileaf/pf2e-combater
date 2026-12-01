@@ -2,6 +2,8 @@ import { MODULE_ID } from "../constants.js";
 import { entityKey } from "../foundry-data.js";
 import { t } from "../i18n.js";
 import { defaultIntelRevealMode } from "../settings.js";
+import { isDnd5e } from "../system.js";
+import { DND5E_CATEGORY_LABELS, dnd5eIntelFacts } from "../systems/dnd5e/intel.js";
 
 export const INTEL_LEDGER_FLAG = "intelLedger";
 export const INTEL_REVEAL_MODE_FLAG = "intelRevealMode";
@@ -494,8 +496,14 @@ export function canUseIntelFact(context, target, category, factId) {
   return ids.some((id) => value.includes(id));
 }
 
+// The categories with the active system's names (5e reads "AC & Saves" where PF2e reads "Saves").
+export function intelLedgerCategories() {
+  if (!isDnd5e()) return INTEL_LEDGER_CATEGORIES;
+  return INTEL_LEDGER_CATEGORIES.map((entry) => ({ ...entry, label: DND5E_CATEGORY_LABELS[entry.id] ?? entry.label }));
+}
+
 export function intelCategoryLabel(category) {
-  return INTEL_LEDGER_CATEGORIES.find((entry) => entry.id === category)?.label ?? category;
+  return intelLedgerCategories().find((entry) => entry.id === category)?.label ?? category;
 }
 
 function defenseEntries(value) {
@@ -817,6 +825,10 @@ function strikeFacts(enemy) {
 }
 
 function availableIntelFacts(enemy, { revealMode = readIntelRevealMode(enemy) } = {}) {
+  if (isDnd5e()) {
+    const facts = dnd5eIntelFacts(enemy);
+    return Object.fromEntries(INTEL_LEDGER_CATEGORIES.map(({ id }) => [id, facts[id] ?? []]));
+  }
   return {
     identity: identityFacts(enemy),
     traits: traitFacts(enemy),
@@ -905,7 +917,7 @@ export function describeIntelChanges(actor, next = {}, { knowerIds = undefined }
   if (next.ledger !== undefined) {
     const before = revealedIntelFacts(availableFacts, knowerIds ? readKnownIntelLedger(actor, knowerIds) : readIntelLedger(actor));
     const after = revealedIntelFacts(availableFacts, normalizeIntelLedger(next.ledger));
-    for (const { id, label } of INTEL_LEDGER_CATEGORIES) {
+    for (const { id, label } of intelLedgerCategories()) {
       const beforeIds = factIdSet(before[id]);
       const afterIds = factIdSet(after[id]);
       const added = after[id].filter((entry) => !beforeIds.has(entry.id)).map((entry) => entry.exactLabel ?? entry.label);
@@ -980,7 +992,7 @@ async function saveForCharacters(entry, audiences) {
   };
   await writeIntelFlags(actor, values);
   const label = (category, ids) => (available[category] ?? []).filter((fact) => ids.includes(fact.id)).map((fact) => fact.exactLabel ?? fact.label);
-  const list = (changes) => INTEL_LEDGER_CATEGORIES.flatMap(({ id, label: categoryLabel }) => {
+  const list = (changes) => intelLedgerCategories().flatMap(({ id, label: categoryLabel }) => {
     const facts = label(id, changes[id] ?? []);
     return facts.length ? [`${categoryLabel}: ${facts.join(", ")}`] : [];
   }).join("; ");
@@ -1099,7 +1111,7 @@ export function intelLedgerView(context) {
     visible: entries.length > 0 && (isGM || hasPlayerVisibleIntel),
     editable: isGM,
     entries,
-    categories: INTEL_LEDGER_CATEGORIES,
+    categories: intelLedgerCategories(),
     label: learnedCount > 0
       ? t("Intel.KnownCount", "Intel {count}", { count: learnedCount })
       : t("Intel.Label", "Intel"),

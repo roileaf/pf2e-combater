@@ -36,13 +36,17 @@
     - **Setting:** a world setting, "D&D 5e: Flanking": Off (the default), Advantage (the DMG rule), or +2 to hit. The PF2e flanking-size setting is hidden on 5e.
     - **Planning:** melee attacks against an enemy an ally flanks from the opposite side are priced with the edge, and the reason says so, for example "Flanking Orc with Krusk: advantage." A "Move to flank" step offers the square opposite the ally, so Auto-fill plans "Move to flank Orc, then Longsword" (88% to hit instead of 65%). Incapacitated allies don't flank.
     - **The roll:** a melee attack roll at a flanked target gets advantage (or +2) through dnd5e's own roll, whether it comes from Combater, the sheet or the chat card.
+  - **Intel:**
+    - **The Intel window and Known Creatures** now work on 5e, read from the dnd5e sheet: identity, type and size, AC and the six saves ("AC & Saves"), passive Perception, senses, skills, languages, vulnerabilities, resistances, damage and condition immunities, attacks, actions and traits. Revealing facts, per-character knowledge and GM notes work as in PF2e.
+    - **Player plans use only what the party knows.** An unknown AC or save is assumed typical for the creature's challenge: its CR once identified, otherwise the party's level.
+    - **Damage defenses count:** vulnerability doubles a step's expected damage, resistance halves it, immunity zeroes it, and the reason says so ("Skeleton is vulnerable to bludgeoning: double damage."). The GM's plans read the sheet; players' plans read the revealed facts.
+    - **Study (2024 rules)** is the 5e Recall Knowledge: an action that rolls the knowledge skill for the creature's type (Arcana, History, Nature or Religion) against DC 10 + CR and posts how it went; the GM reveals what was learned in Intel. It's worth planning when a creature is mostly unknown and the character is good at the skill. Undo removes the roll and the card.
   - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches.
   - **Fixes on 5e:**
     - **Ready:** costs one action (it was two, the PF2e cost).
     - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
     - **Light:** targeting an object, it no longer counts as a debuff.
     - **Attack shown as an Opportunity Attack:** an attack planned against an enemy out of reach could show in the plan as the Opportunity Attack made with the same weapon.
-  - **Not yet on 5e:** Recall Knowledge and Intel.
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed
