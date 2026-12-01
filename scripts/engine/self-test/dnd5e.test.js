@@ -12,6 +12,7 @@ import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legenda
 import { legendarySuggestionView } from "../../ui/panel/view-model.js";
 import { resolveTacticPersonality } from "../../rules/tactic-personality.js";
 import { dnd5eClassIdentifiers } from "../../systems/dnd5e/tactics.js";
+import { applyFlankingToAttackRoll, flankedHitChance, flankingAlly, flankMoveCandidates } from "../../systems/dnd5e/flanking.js";
 import { bestDnd5eReaction, clearDnd5eReactionTriggers, reactionAcBonus, reactionKind, recordDnd5eReactionTrigger, REACTION_KIND } from "../../systems/dnd5e/reactions.js";
 
 const previousGame = globalThis.game;
@@ -523,6 +524,61 @@ try {
     .rejected.concat([]).map((entry) => entry.action).concat(buildDnd5eCandidates({ actor: { document: orcActor }, token: { id: "to" }, profile: { speed: 30, hp: { percent: hp }, conditions: { slugs: [] } }, enemies: [{ ...goblin, distance: 5 }], allies: [], isGM: true }).candidates)
     .find((candidate) => candidate.id === "dnd5e-dodge")?.score;
   assert.ok(dodgeScore(0.35) > dodgeScore(1), "hurt and cautious, Dodge ranks higher than when healthy and berserk");
+
+  // --- Flanking (optional rule) ----------------------------------------------------------------------
+  // No canvas: 1 pixel = 1 foot, 5-foot squares. Goblin in the middle, the fighter west, an ally east.
+  const flankSetting = (mode) => { globalThis.game.settings = { get: (_module, key) => (key === "dnd5eFlanking" ? mode : undefined) }; };
+  const flankGoblin = { ...goblin, id: "fg", name: "Goblin", center: { x: 12.5, y: 12.5 }, distance: 5, hpPercent: 1 };
+  const eastAlly = { id: "ea", name: "Krusk", center: { x: 17.5, y: 12.5 }, hpPercent: 1, conditions: { slugs: [] } };
+  const northAlly = { ...eastAlly, id: "na", center: { x: 12.5, y: 7.5 } };
+  const flankContext = (allies, center = { x: 7.5, y: 12.5 }) => ({ ...context, token: { id: "t1", center }, enemies: [flankGoblin], allies });
+  assert.ok(Math.abs(flankedHitChance(0.6, "advantage") - 0.84) < 1e-9, "advantage: 1 - 0.4²");
+  assert.ok(Math.abs(flankedHitChance(0.6, "bonus") - 0.7) < 1e-9, "+2: +10%");
+  assert.equal(flankingAlly(flankContext([eastAlly]), flankGoblin)?.name, "Krusk", "opposite sides flank");
+  assert.equal(flankingAlly(flankContext([northAlly]), flankGoblin), null, "an ally at a right angle doesn't");
+  const flankSword = (allies, mode) => {
+    flankSetting(mode);
+    return buildDnd5eCandidates(flankContext(allies)).candidates.find((candidate) => candidate.name === "Longsword");
+  };
+  const plainSword = flankSword([eastAlly], "off");
+  const flankedSword = flankSword([eastAlly], "advantage");
+  assert.ok(!plainSword.reasons.some((reason) => /Flanking/.test(reason)), "rule off: no flanking");
+  assert.ok(flankedSword.score > plainSword.score, "advantage makes the attack worth more");
+  assert.ok(flankedSword.reasons.includes("Flanking Goblin with Krusk: advantage."));
+  assert.ok(flankSword([eastAlly], "bonus").reasons.includes("Flanking Goblin with Krusk: +2 to hit."));
+  assert.ok(!flankSword([northAlly], "advantage").reasons.some((reason) => /Flanking/.test(reason)));
+  flankSetting("advantage");
+  const flankedBow = buildDnd5eCandidates({ ...flankContext([eastAlly]), actor: { document: { ...actor, items: [bow] } } }).candidates.find((candidate) => candidate.name === "Longbow");
+  assert.ok(!flankedBow?.reasons?.some((reason) => /Flanking/.test(reason)), "flanking is for melee attacks");
+  // Standing north of the goblin with the ally east: the move to flank goes to the west square.
+  const moves = flankMoveCandidates(flankContext([eastAlly], { x: 12.5, y: 2.5 }), { reach: 5, feetLeft: 30, base: { id: "dnd5e-move", slug: "stride", actionCost: 0, activityProfile: {} } });
+  assert.equal(moves.length, 1, "one move to flank the goblin");
+  assert.deepEqual({ x: moves[0].destination.x, y: moves[0].destination.y }, { x: 7.5, y: 12.5 }, "opposite the ally");
+  assert.equal(moves[0].name, "Move to flank Goblin");
+  assert.equal(flankMoveCandidates(flankContext([eastAlly]), { reach: 5, feetLeft: 30, base: { activityProfile: {} } }).length, 0, "already flanking: no move needed");
+  flankSetting("off");
+  assert.equal(flankMoveCandidates(flankContext([eastAlly], { x: 12.5, y: 2.5 }), { reach: 5, feetLeft: 30, base: { activityProfile: {} } }).length, 0, "rule off: no flank moves");
+  // The roll itself: dnd5e's pre-roll hook gets advantage (or +2) for a melee attack at a flanked target.
+  const boardToken = (id, x, disposition, statuses = []) => ({ id, name: id, center: { x, y: 12.5 }, document: { disposition, width: 1, height: 1 }, actor: { statuses: new Set(statuses), system: { attributes: { hp: { value: 10, max: 10 } } } } });
+  const fighterToken = boardToken("fighter", 7.5, 1);
+  const goblinToken = boardToken("goblin", 12.5, -1);
+  const allyToken = boardToken("ally", 17.5, 1);
+  globalThis.canvas = { tokens: { placeables: [fighterToken, goblinToken, allyToken] } };
+  const rollConfig = (type = "melee") => ({ subject: { attack: { type: { value: type } }, actor: { getActiveTokens: () => [fighterToken] } }, rolls: [{ parts: ["@mod"], options: {} }] });
+  flankSetting("advantage");
+  const melee = rollConfig();
+  assert.equal(applyFlankingToAttackRoll(melee, { targets: [goblinToken] }), "advantage");
+  assert.equal(melee.advantage, true, "the roll gets advantage");
+  const ranged = rollConfig("ranged");
+  assert.equal(applyFlankingToAttackRoll(ranged, { targets: [goblinToken] }), null, "ranged attacks don't flank");
+  flankSetting("bonus");
+  const plusTwo = rollConfig();
+  applyFlankingToAttackRoll(plusTwo, { targets: [goblinToken] });
+  assert.deepEqual(plusTwo.rolls[0].parts, ["@mod", "2"], "+2 variant adds 2 to the roll");
+  globalThis.canvas.tokens.placeables = [fighterToken, goblinToken, boardToken("ally", 17.5, 1, ["stunned"])];
+  assert.equal(applyFlankingToAttackRoll(rollConfig(), { targets: [goblinToken] }), null, "a stunned ally can't flank");
+  delete globalThis.canvas;
+  delete globalThis.game.settings;
 
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };

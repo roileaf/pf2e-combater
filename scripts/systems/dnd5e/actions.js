@@ -12,6 +12,7 @@ import { collectionValues } from "../../foundry-data.js";
 import { t } from "../../i18n.js";
 import { tacticPersonalityAdjustment } from "../../rules/tactic-personality.js";
 import { dnd5eClassTacticAdjustment } from "./tactics.js";
+import { dnd5eFlankingMode, flankedCritChance, flankedHitChance, flankingAlly, flankingReason, flankMoveCandidates } from "./flanking.js";
 import { opportunityAttackCandidate, reactionAcBonus, reactionKind, reactionTriggerText, scoreDnd5eReaction } from "./reactions.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
 import { extraAttackCount, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
@@ -243,19 +244,24 @@ function attackProfileOf(candidate) {
   return Array.from({ length: candidate.dnd5e?.attacksPerAction ?? 1 }, () => ({ bonus: candidate.dnd5e.attackBonus, average: candidate.averageDamage }));
 }
 
-function scoreAttack(candidate, enemies) {
+function scoreAttack(candidate, enemies, context = null) {
   const attacks = attackProfileOf(candidate);
+  // Flanking (optional rule): melee attacks against an enemy an ally flanks from the other side.
+  const mode = context && candidate.activityType === "attack" && !candidate.isRanged ? dnd5eFlankingMode() : "off";
   let best = null;
   for (const enemy of enemies) {
     const ac = targetAc(enemy);
-    // A critical (5%) doubles the dice; approximate as +half the average on a nat 20.
-    const expected = attacks.reduce((sum, attack) => sum + attack.average * (hitChance(attack.bonus, ac) + 0.05 * 0.5), 0);
-    const chance = hitChance(attacks[0].bonus, ac);
+    const ally = mode !== "off" ? flankingAlly(context, enemy) : null;
+    const flank = ally ? mode : "off";
+    // A critical doubles the dice; approximate as +half the average on a natural 20.
+    const crit = flankedCritChance(flank);
+    const expected = attacks.reduce((sum, attack) => sum + attack.average * (flankedHitChance(hitChance(attack.bonus, ac), flank) + crit * 0.5), 0);
+    const chance = flankedHitChance(hitChance(attacks[0].bonus, ac), flank);
     const hp = targetHp(enemy);
     const kill = hp !== null && hp > 0 && expected >= hp ? 15 : 0;
     const finisher = (1 - hpPercent(enemy)) * 10;
     const score = expected * POINTS_PER_HP + kill + finisher;
-    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length };
+    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length, flank: ally ? flankingReason(enemy, ally, flank) : "" };
   }
   return best;
 }
@@ -381,7 +387,7 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
       const pool = reachable.length ? reachable : afterMove.length ? nearest(afterMove) : nearest(enemies);
       needsApproach = !reachable.length && enemies.length > 0;
       const best = candidate.dnd5e.attackBonus !== null && candidate.activityType === "attack"
-        ? scoreAttack(candidate, pool)
+        ? scoreAttack(candidate, pool, context)
         : candidate.dnd5e.saveDc !== null ? scoreSave(candidate, pool, reachable.length ? context : null) : scoreAttack({ ...candidate, dnd5e: { ...candidate.dnd5e, attackBonus: 99 } }, pool);
       if (!best) return { ...candidate, score: BLOCKED_SCORE, reason: t("Dnd5e.NoEnemy", "No enemy to target.") };
       areaPlacement = best.placement ?? null;
@@ -409,6 +415,7 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
       } else {
         reasons.push(t("Dnd5e.DamageReason", "About {damage} damage to {name}.", { damage: Math.round(best.expected), name: best.enemy.name }));
       }
+      if (best.flank) reasons.push(best.flank);
       break;
     }
     case "healing": {
@@ -681,9 +688,16 @@ function genericCandidates(context) {
 
 // Move stays at 0 (see below); Dash, Dodge and Disengage follow the tactic profile (a cautious
 // creature Dodges sooner, a skirmisher Dashes).
+function isFreeMove(candidate) {
+  return candidate.id === "dnd5e-move" || String(candidate.id ?? "").startsWith("dnd5e-flank-");
+}
+
 function scoreGeneric(context, candidate) {
+  // A move into a flanking square is worth the attacks it improves; the planner re-prices those
+  // from the square it ends in, so the move itself scores like any Move.
+  if (String(candidate.id ?? "").startsWith("dnd5e-flank-")) return { ...candidate, score: 0 };
   const scored = scoreGenericBase(context, candidate);
-  return candidate.id === "dnd5e-move" ? scored : withDnd5eTactics(context, scored);
+  return isFreeMove(candidate) ? scored : withDnd5eTactics(context, scored);
 }
 
 function scoreGenericBase(context, candidate) {
@@ -768,6 +782,15 @@ function multiattackCandidate(actor, item) {
   };
 }
 
+// Moves into flanking squares, within the reach of the creature's longest usable melee attack.
+function flankMoves(context, generic, fromItems) {
+  const move = generic.find((candidate) => candidate.id === "dnd5e-move");
+  if (!move?.available) return [];
+  const reach = Math.max(0, ...fromItems.filter((candidate) => candidate.activityType === "attack" && !candidate.isRanged
+    && candidate.available !== false && candidate.actionCost === 1).map((candidate) => Number(candidate.maxRange) || 0));
+  return flankMoveCandidates(context, { reach, feetLeft: Number(move.movementFeet) || 0, base: move });
+}
+
 // Any 5e candidate on any (possibly projected) board: the planner's re-scoring entry point.
 export function scoreDnd5eAction(context, action) {
   if (action?.source === DND5E_GENERIC_SOURCE) return scoreGeneric(context, action);
@@ -797,7 +820,8 @@ export function readDnd5eActions(context) {
   });
   // Every creature can make an Opportunity Attack with a melee weapon.
   const opportunity = opportunityAttackCandidate(fromItems);
-  return [...genericCandidates(context), ...fromItems, ...(opportunity ? [opportunity] : [])];
+  const generic = genericCandidates(context);
+  return [...generic, ...flankMoves(context, generic, fromItems), ...fromItems, ...(opportunity ? [opportunity] : [])];
 }
 
 // Same result shape as the PF2e buildCandidates.

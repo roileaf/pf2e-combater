@@ -5,6 +5,7 @@ import { registerActionTrackerHooks } from "./state/action-tracker.js";
 import { delayedTurn, handleTurnControl, registerTurnControlHooks } from "./state/turn-controls.js";
 import { registerDnd5eReactionHooks } from "./systems/dnd5e/reactions.js";
 import { registerLegendaryHooks } from "./systems/dnd5e/legendary.js";
+import { registerDnd5eFlankingHooks } from "./systems/dnd5e/flanking.js";
 import { readCombatContext } from "./state/combat-context.js";
 import { buildCandidates } from "./engine/candidates.js";
 import { registerReadyMarkerHooks } from "./ui/ready-marker.js";
@@ -362,6 +363,7 @@ function scheduleDocumentRefresh(document, source) {
 registerActionTrackerHooks(scheduleRefresh);
 registerTurnControlHooks(scheduleRefresh);
 registerDnd5eReactionHooks(scheduleRefresh);
+registerDnd5eFlankingHooks();
 registerLegendaryHooks({
   readContext: (combatant) => readCombatContext("legendary", { combatant }),
   buildCandidates,

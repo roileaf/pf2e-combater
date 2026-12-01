@@ -32,13 +32,17 @@
     - **Monsters:** read by CR against the party's levels, their attacks and a few signature traits. Legendary actions make a Boss, goblins against level 3 heroes are Minions, Nimble Escape makes an Opportunist, Aggressive or Rage a Berserker, and Parry a Defender. A badly hurt creature turns Cautious or Coward.
     - **What the profile changes:** role and temperament weigh actions and targets on 5e as they do in PF2e, and the tactic window works as before.
     - **Class features with timing:** Rage is taken first in a fight and never twice; Hunter's Mark and Hex mark a target once; Bardic Inspiration goes to an ally in range. Rage and marks come before the attacks they boost. A Rage or mark posted earlier in the encounter counts as active even when dnd5e didn't apply its effect.
+  - **Flanking (optional rule):**
+    - **Setting:** a world setting, "D&D 5e: Flanking": Off (the default), Advantage (the DMG rule), or +2 to hit. The PF2e flanking-size setting is hidden on 5e.
+    - **Planning:** melee attacks against an enemy an ally flanks from the opposite side are priced with the edge, and the reason says so, for example "Flanking Orc with Krusk: advantage." A "Move to flank" step offers the square opposite the ally, so Auto-fill plans "Move to flank Orc, then Longsword" (88% to hit instead of 65%). Incapacitated allies don't flank.
+    - **The roll:** a melee attack roll at a flanked target gets advantage (or +2) through dnd5e's own roll, whether it comes from Combater, the sheet or the chat card.
   - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches.
   - **Fixes on 5e:**
     - **Ready:** costs one action (it was two, the PF2e cost).
     - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
     - **Light:** targeting an object, it no longer counts as a debuff.
     - **Attack shown as an Opportunity Attack:** an attack planned against an enemy out of reach could show in the plan as the Opportunity Attack made with the same weapon.
-  - **Not yet on 5e:** Recall Knowledge and Intel, and flanking.
+  - **Not yet on 5e:** Recall Knowledge and Intel.
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed

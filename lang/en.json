@@ -344,6 +344,15 @@
       "ComponentIntel": {
         "Name": "Component: Intel tracker",
         "Hint": "Brain buttons, Known creatures, Combater's Recall Knowledge and Exploit Vulnerability flows, and Intel learned from what the party sees. Off: none of it runs, Recall Knowledge is rolled from the sheet, and players plan without any knowledge of enemy stats. Stored Intel is kept."
+      },
+      "Dnd5eFlanking": {
+        "Name": "D&D 5e: Flanking",
+        "Hint": "The optional flanking rule. When a creature and an ally that can act stand on opposite sides of an enemy, melee attacks against it get advantage (or +2 to hit). Combater prices attacks with it and plans moves into flanking squares.",
+        "Choices": {
+          "Off": "Off",
+          "Advantage": "Advantage",
+          "Bonus": "+2 to hit"
+        }
       }
     },
     "Preflight": {
@@ -2162,7 +2171,11 @@
       "TacticRage": "Rage first: more damage and resistance for the whole fight.",
       "TacticMarkActive": "Already concentrating.",
       "TacticMark": "Mark a target: extra damage on every hit while it lasts.",
-      "TacticInspire": "Inspire {name}: a die for their next roll."
+      "TacticInspire": "Inspire {name}: a die for their next roll.",
+      "FlankingBonus": "Flanking {name} with {ally}: +2 to hit.",
+      "FlankingAdvantage": "Flanking {name} with {ally}: advantage.",
+      "FlankMoveReason": "Move opposite {ally} to flank {name}.",
+      "FlankMove": "Move to flank {name}"
     }
   }
 }
