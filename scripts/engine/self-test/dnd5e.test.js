@@ -8,6 +8,7 @@ import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor 
 import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
 import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
+import { createAreaRegionData } from "../area/region.js";
 import { brandTranslations, moduleTitle } from "../../system.js";
 import { t as translate } from "../../i18n.js";
 import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legendarySuggestionText } from "../../systems/dnd5e/legendary.js";
@@ -255,6 +256,29 @@ try {
   });
   assert.equal(partial.status, "done", "a cancelled second attack keeps the first");
   assert.match(partial.patch.execution.result, /1 of 2 attacks/);
+
+  // Areas: Combater places the template where the plan aimed it; dnd5e mustn't ask for another, and
+  // the creatures the area covers stay targeted (not just the planned lead target).
+  const usageCalls = [];
+  const burning = { id: "bh", name: "Burning Hands", type: "spell", uuid: "Item.bh", system: { level: 1, activities: new Map([["a", { id: "a", uuid: "Item.bh.Activity.a", type: "save", target: { template: { type: "cone", size: 15 } }, use: async (usage) => { usageCalls.push(usage); return { message: { id: "bh-card" } }; } }]]) } };
+  const sorcerer = { uuid: "Actor.s", system: { spells: { spell1: { value: 2, max: 2, level: 1 } } }, items: new Map([["bh", burning]]) };
+  const coneAction = { name: "Burning Hands", item: burning, activityId: "a", targetingProfile: { enemy: true, area: true, type: "cone", distance: 15, angle: 53.13 }, dnd5e: { spellLevel: 1 } };
+  const cast = await executeDnd5eActivity({ actor: sorcerer, step: { targetTokenIds: ["lead"] }, action: coneAction, patch: { areaMarker: { center: { x: 10, y: 10 } }, targetTokenIds: ["a", "b"] } });
+  assert.equal(cast.status, "done");
+  assert.deepEqual(usageCalls[0].create, { measuredTemplate: false }, "no second, hand-placed template");
+  assert.deepEqual(cast.patch.targetTokenIds, ["a", "b"], "the area's targets are kept");
+  await executeDnd5eActivity({ actor: sorcerer, step: {}, action: coneAction, patch: {} });
+  assert.equal(usageCalls[1].create, undefined, "no planned area (no board): dnd5e places it as usual");
+  const coneRegion = createAreaRegionData({ context: { token: { center: { x: 0, y: 0 } } }, action: coneAction, marker: { center: { x: 20, y: 0 }, rotation: 0 } });
+  assert.equal(coneRegion.shapes[0].type, "cone");
+  assert.equal(coneRegion.shapes[0].angle, 53.13, "a 5e cone is as wide as it is long");
+  assert.equal(coneRegion.flags.dnd5e.activity, "Item.bh.Activity.a", "tagged like dnd5e's own template");
+  assert.equal(coneRegion.flags.dnd5e.spellLevel, 1);
+  const coneSpell = spell({ id: "bh2", name: "Burning Hands", level: 1, type: "save", save: "dex", dc: 13, damage: "3d6" });
+  Object.assign(coneSpell.system.activities.contents[0], { range: { units: "self" }, target: { affects: { type: "creature" }, template: { type: "cone", size: 15 } } });
+  const coneCandidate = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [coneSpell] } } }).detected.find((candidate) => candidate.name === "Burning Hands");
+  assert.equal(coneCandidate.targetingProfile.type, "cone");
+  assert.equal(coneCandidate.targetingProfile.angle, 53.13, "planning uses the 5e cone width too");
 
   // Tracking: weapon cards clicked on the sheet share one Attack action.
   const swing = { cost: 1, weaponAttack: true };

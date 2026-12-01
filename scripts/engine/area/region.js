@@ -1,4 +1,4 @@
-import { systemId } from "../../system.js";
+import { isDnd5e, systemId } from "../../system.js";
 import { isSelfCenteredAreaAction } from "../action/requirements.js";
 import { canvasDistancePixels as distancePixels, canvasGridSize as gridSize, canvasPoint as point, canvasTokenById, contextTokenId, numeric } from "../../rules/canvas-geometry.js";
 import { movementFootprintForToken } from "../../rules/token-geometry.js";
@@ -112,6 +112,16 @@ export function gridAlignedCubeCenter(center, _sizePx) {
   return { x: snap(center.x), y: snap(center.y) };
 }
 
+function dnd5eTemplateFlags(action, size, width) {
+  const activity = action?.item?.system?.activities?.get?.(action?.activityId) ?? null;
+  return {
+    ...(activity?.uuid ? { activity: activity.uuid } : {}),
+    ...(action?.item?.uuid ? { item: action.item.uuid } : {}),
+    dimensions: { size, width, units: globalThis.canvas?.scene?.grid?.units ?? "ft" },
+    ...(Number.isFinite(Number(action?.dnd5e?.spellLevel)) ? { spellLevel: Number(action.dnd5e.spellLevel) } : {}),
+  };
+}
+
 export function createAreaRegionData({ context, action, marker }) {
   const center = point(marker?.center) ?? point(marker) ?? point(context?.token?.center) ?? { x: 0, y: 0 };
   const type = areaRegionType(action, marker);
@@ -127,7 +137,7 @@ export function createAreaRegionData({ context, action, marker }) {
     // A template the user placed keeps its origin; a planned one starts at the caster's edge.
     const start = marker?.userPlaced ? center : casterEdgeOrigin(context, center, (rotation * Math.PI) / 180);
     shape = type === "cone"
-      ? { x: start.x, y: start.y, type: "cone", radius: distancePx, angle: numeric(marker?.angle, 90) || 90, rotation }
+      ? { x: start.x, y: start.y, type: "cone", radius: distancePx, angle: numeric(marker?.angle ?? action?.targetingProfile?.angle, 90) || 90, rotation }
       : { x: start.x, y: start.y, type: "line", length: distancePx, width: widthPx, rotation };
   } else if (type === "cube" || type === "square") {
     // A cube sits on the grid and never turns: its corner on a grid vertex, as PF2e places it.
@@ -153,9 +163,12 @@ export function createAreaRegionData({ context, action, marker }) {
   const originUuid = action?.item?.uuid ?? action?.uuid ?? null;
   const flags = { [systemId()]: { areaShape: type } };
   if (originUuid) flags["pf2e-combater"] = { originUuid };
+  // D&D 5e: tag it like the system's own template, so 5e (and modules reading it) see the spell's area.
+  if (isDnd5e()) Object.assign(flags.dnd5e, dnd5eTemplateFlags(action, distance, width));
 
   return {
-    name: marker?.label ?? action?.name ?? "Planned area",
+    // 5e names a template after its spell, as dnd5e does; PF2e keeps the shape label.
+    name: (isDnd5e() && action?.name) || (marker?.label ?? action?.name ?? "Planned area"),
     shapes: [shape],
     color: marker?.color ?? "#f0b34a",
     highlightMode: "coverage",

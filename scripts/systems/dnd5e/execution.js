@@ -106,7 +106,10 @@ export async function executeDnd5eActivity({ actor, step, action, event = null, 
     const error = t("Dnd5e.NoActivity", "{name} can't be used from here any more.", { name: action?.name ?? "" });
     return { status: "failed", patch: executionPatch(patch, "failed", { error }), error };
   }
-  const target = action?.targetingProfile?.enemy || action?.targetingProfile?.ally ? resolveTarget(step, action, choices) : null;
+  // An area was placed where the plan aimed it and its creatures are already targeted: keep them,
+  // and don't let dnd5e ask for a second template.
+  const areaPlaced = Boolean(patch?.areaMarker);
+  const target = !areaPlaced && (action?.targetingProfile?.enemy || action?.targetingProfile?.ally) ? resolveTarget(step, action, choices) : null;
   if (target?.tokens?.length > 1) setTokenTargets(target.tokens);
   else if (target?.token) setTarget(target.token);
 
@@ -123,7 +126,8 @@ export async function executeDnd5eActivity({ actor, step, action, event = null, 
     let usage;
     try {
       const slot = spellSlotFor(actor, item);
-      usage = await activity.use({ event, ...(slot ? { spell: { slot } } : {}) }, { configure }, {});
+      const hasTemplate = Boolean(activity?.target?.template?.type);
+      usage = await activity.use({ event, ...(slot ? { spell: { slot } } : {}), ...(areaPlaced && hasTemplate ? { create: { measuredTemplate: false } } : {}) }, { configure }, {});
     } catch (error) {
       failure = error.message;
     }
