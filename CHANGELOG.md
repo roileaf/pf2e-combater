@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.11.5]
+
+### Added
+
+- **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
+
+### Fixed
+
+- **Auto-fill repeated an action you had already picked.** When Auto-fill filled in around steps you added by hand, it could add the same once-a-turn action again. Your own steps now count as used.
+
 ## [2.11.4]
 
 ### Added
