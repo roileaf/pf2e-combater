@@ -180,7 +180,7 @@ export function minimalIdleLabel(context, combat = globalThis.game?.combat) {
 
 export function viewPanelContext(panel, context) {
   const showDebug = Boolean(game?.user?.isGM && settingOrDefault(SETTINGS.showDebugTab, false));
-  const showAutoFill = autoFillAllowed(context);
+  const showAutoFill = autoFillAllowed(context, undefined, panel._builder?.draft);
   const activePlans = panel._activeAutoFillPlans();
   const selectedAutoFill = selectDisplayPlan(activePlans, panel._activePinnedPlanId())
     ?? panel._builder?.autoFill

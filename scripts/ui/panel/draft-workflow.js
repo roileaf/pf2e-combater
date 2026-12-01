@@ -1442,7 +1442,7 @@ function refreshedPlanForStaleSelection(plan, plans) {
   return plans.find((candidate) => planStepSignature(candidate) === signature) ?? null;
 }
 
-export async function autoFillPanelDraft(panel, { plan = null, forceFull = false, preparedPlans = null } = {}) {
+export async function autoFillPanelDraft(panel, { plan = null, forceFull = false, preparedPlans = null, gapOnly = false } = {}) {
   // A fast double-click fired two overlapping runs of this function, and their interleaved
   // async steps (each racing on panel._context/panel._autoFillPlans as they awaited in turn)
   // produced a corrupted draft -- e.g. a Stride warning "Actor is Prone" for an actor who was
@@ -1457,7 +1457,7 @@ export async function autoFillPanelDraft(panel, { plan = null, forceFull = false
     if (!panel._context) return;
     const draft = panel._readActiveDraftPlan();
     const replacingDraft = (draft.steps?.length ?? 0) > 0;
-    const replacingManualDraft = !forceFull && replacingDraft && draft.source !== "auto-fill" && hasLockedDraftSteps(draft);
+    const replacingManualDraft = !forceFull && replacingDraft && (gapOnly || draft.source !== "auto-fill") && hasLockedDraftSteps(draft);
     const targetRefresh = syncPanelAutoFillTargets(
       panel,
       replacingManualDraft ? draftForAutoFillGap(draft) : (forceFull ? null : draft),

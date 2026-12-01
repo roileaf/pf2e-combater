@@ -1,4 +1,4 @@
-import { autoFillAllowed } from "./panel/auto-fill-access.js";
+import { autoFillAllowed, autoFillGapOnly } from "./panel/auto-fill-access.js";
 import { MODULE_ID, STORAGE_KEYS } from "../constants.js";
 import { SETTINGS, panelComponentsEnabled, playerAccessAllowed, settingOrDefault, trackerOnlyMode } from "../settings.js";
 import { projectContextForDraftDestination, SUSTAIN_A_SPELL_ACTION } from "../engine/action/builder/index.js";
@@ -1060,8 +1060,11 @@ class CombaterPanel extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _autoFillDraft({ plan = null, forceFull = false, preparedPlans = null } = {}) {
     // The GM may hold Auto-fill back from players until their last action or two.
-    if (!autoFillAllowed(this._context)) return null;
-    return autoFillPanelDraft(this, { plan, forceFull, preparedPlans });
+    const draft = this._readActiveDraftPlan();
+    if (!autoFillAllowed(this._context, undefined, draft)) return null;
+    // Open only because of the player's own planned steps: fill around them, never replace them.
+    const gapOnly = autoFillGapOnly(this._context, undefined, draft);
+    return autoFillPanelDraft(this, { plan, forceFull: forceFull && !gapOnly, preparedPlans, gapOnly });
   }
 
   async _fillDraftGap({ plan, draft, plans = null }) {
@@ -1073,7 +1076,7 @@ class CombaterPanel extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _cycleAutoFillDraft(direction = 1) {
-    if (!autoFillAllowed(this._context)) return null;
+    if (!autoFillAllowed(this._context, undefined, this._readActiveDraftPlan())) return null;
     return cyclePanelAutoFillDraft(this, direction);
   }
 

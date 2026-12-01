@@ -3,6 +3,7 @@ import { MODULE_ID } from "./constants.js";
 const SETTINGS = {
   autoOpen: "autoOpen",
   autoOpenNpcTurnsOnly: "autoOpenNpcTurnsOnly",
+  autoOpenOwnTurnsOnly: "autoOpenOwnTurnsOnly",
   showReactionMarker: "showReactionMarker",
   compactDefault: "compactDefault",
   panelMode: "panelMode",
@@ -125,6 +126,16 @@ export function registerSettings({ decorateFlankingFormGroup, minimalPartsMenu }
   game.settings.register(MODULE_ID, SETTINGS.autoOpenNpcTurnsOnly, {
     name: "PF2E_COMBATER.Settings.AutoOpenNpcTurnsOnly.Name",
     hint: "PF2E_COMBATER.Settings.AutoOpenNpcTurnsOnly.Hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: false,
+  });
+
+  // Players: open the window by itself on turns of creatures they own, and put it away otherwise.
+  game.settings.register(MODULE_ID, SETTINGS.autoOpenOwnTurnsOnly, {
+    name: "PF2E_COMBATER.Settings.AutoOpenOwnTurnsOnly.Name",
+    hint: "PF2E_COMBATER.Settings.AutoOpenOwnTurnsOnly.Hint",
     scope: "client",
     config: true,
     type: Boolean,

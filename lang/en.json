@@ -187,6 +187,10 @@
         "Name": "GM: auto-open only on NPC turns",
         "Hint": "For the GM. The panel opens by itself on NPC turns and closes itself on turns of player-owned creatures (unless you opened it yourself). Use it when players plan their own turns without Combater."
       },
+      "AutoOpenOwnTurnsOnly": {
+        "Name": "Player: auto-open only on my turns",
+        "Hint": "For players. The panel opens by itself when a turn of a creature you own starts and closes itself when that turn ends (unless you opened it yourself). Needs Auto-open on turn start. The GM has their own setting above."
+      },
       "ShowReactionMarker": {
         "Name": "Show spent-reaction badge on tokens",
         "Hint": "Draw an orange badge on a token whose reaction is spent. Turn it off if another module already shows used reactions."
@@ -314,7 +318,7 @@
       },
       "PlayerAutoFillWhen": {
         "Name": "Auto-fill for players",
-        "Hint": "When players may use Auto-fill on their turn. \"Last action only\" turns it into a third-action suggester: players plan their first two actions themselves, and Auto-fill appears once one action is left. The GM always has Auto-fill.",
+        "Hint": "When players may use Auto-fill on their turn. \"Last action only\" turns it into a third-action suggester: players choose their first two actions themselves (planned or already used), and Auto-fill appears for the one action left, filling in around their steps. The GM always has Auto-fill.",
         "Always": "Always",
         "LastTwo": "Last two actions only",
         "Last": "Last action only"

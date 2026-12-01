@@ -3398,7 +3398,7 @@ assert.ok(
   "duplicating a step should clone it with a fresh instanceId and persist through the same manual-draft write path as remove/move",
 );
 assert.ok(
-  /autoFillPanelDraft\(panel, \{ plan = null, forceFull = false, preparedPlans = null \} = \{\}\)[\s\S]*source: "auto-fill"[\s\S]*panel\._writeActiveDraftPlan\(/.test(panelDraftWorkflowSource),
+  /autoFillPanelDraft\(panel, \{ plan = null, forceFull = false, preparedPlans = null, gapOnly = false \} = \{\}\)[\s\S]*source: "auto-fill"[\s\S]*panel\._writeActiveDraftPlan\(/.test(panelDraftWorkflowSource),
   "auto-fill should sync updated player plan to GM",
 );
 assert.ok(
@@ -3407,7 +3407,7 @@ assert.ok(
   "pressing Auto-fill should load the best currently displayed plan even after cycling alternatives",
 );
 assert.ok(
-  /autoFillPanelDraft\(panel, \{ plan = null, forceFull = false, preparedPlans = null \} = \{\}\) \{[\s\S]*if \(panel\._autoFillInFlight\) return;[\s\S]*panel\._autoFillInFlight = true;[\s\S]*\} finally \{[\s\S]*panel\._autoFillInFlight = false;/.test(panelDraftWorkflowSource),
+  /autoFillPanelDraft\(panel, \{ plan = null, forceFull = false, preparedPlans = null, gapOnly = false \} = \{\}\) \{[\s\S]*if \(panel\._autoFillInFlight\) return;[\s\S]*panel\._autoFillInFlight = true;[\s\S]*\} finally \{[\s\S]*panel\._autoFillInFlight = false;/.test(panelDraftWorkflowSource),
   "a second Auto-fill invocation while one is already running must be a no-op -- two overlapping runs previously corrupted the resulting draft (e.g. a Stride wrongly warning the actor is prone)",
 );
 assert.ok(
@@ -3415,7 +3415,7 @@ assert.ok(
   "re-matching a draft step to its live candidate must not fall back to an item.uuid comparison when the step has no item at all -- an unguarded === there matched undefined against undefined, mis-keying any generic item-less action (Stride, Demoralize, ...) to whichever OTHER item-less candidate happened to sort first that pass",
 );
 assert.ok(
-  /autoFillPanelDraft\(panel, \{ plan = null, forceFull = false, preparedPlans = null \} = \{\}\)[\s\S]*if \(!plan\) panel\._pinnedPlanId = null/.test(panelDraftWorkflowSource),
+  /autoFillPanelDraft\(panel, \{ plan = null, forceFull = false, preparedPlans = null, gapOnly = false \} = \{\}\)[\s\S]*if \(!plan\) panel\._pinnedPlanId = null/.test(panelDraftWorkflowSource),
   "pressing Auto-fill should reset the alternative-plan cursor",
 );
 assert.ok(

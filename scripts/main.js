@@ -47,6 +47,7 @@ import { openRecallKnowledgeIntelWindow } from "./ui/recall-knowledge.js";
 import { isNpcIntelTarget } from "./rules/intel-ledger.js";
 import { registerCombatTrackerActions } from "./ui/combat-tracker-actions.js";
 import { autoFillOnTurnStart } from "./ui/panel/turn-start-auto-fill.js";
+import { autoOpenSkipsTurn } from "./ui/panel/auto-open.js";
 import { cancelDestinationPicker } from "./ui/destination-picker.js";
 import { promptUnsustainedSpellCleanup } from "./engine/sustained-spells.js";
 import { expiredAreaRegionsForScene } from "./engine/area/duration.js";
@@ -268,12 +269,13 @@ async function openCurrent(source) {
   refreshSceneControls();
 }
 
-// GM's "auto-open only on NPC turns": a turn of a player-owned creature (PC, companion, eidolon)
-// is the players' to plan, so the panel stays out of the way.
+// "Auto-open only on NPC turns" (GM) and "only on my turns" (player): the panel stays out of the
+// way on everyone else's turn.
 function skipAutoOpenForTurn(combat) {
-  if (game.user?.isGM !== true || !setting(SETTINGS.autoOpenNpcTurnsOnly)) return false;
-  const combatant = combat?.combatant;
-  return Boolean(combatant && (combatant.hasPlayerOwner ?? combatant.actor?.hasPlayerOwner));
+  return autoOpenSkipsTurn(combat, game.user, {
+    npcTurnsOnly: Boolean(setting(SETTINGS.autoOpenNpcTurnsOnly)),
+    ownTurnsOnly: Boolean(setting(SETTINGS.autoOpenOwnTurnsOnly)),
+  });
 }
 
 async function promptPreviousTurnSustainedCleanup(combat) {
@@ -736,7 +738,7 @@ Hooks.on("updateCombat", async (combat, changed, options = {}) => {
   resetMovementPreview();
   if (skipAutoOpenForTurn(combat)) {
     if (activePanel && panelAutoOpened) {
-      // Put away the panel this mode opened; one the GM opened themselves stays.
+      // Put away the panel this mode opened; one the user opened themselves stays.
       const panel = activePanel;
       activePanel = null;
       panelAutoOpened = false;
