@@ -3,7 +3,7 @@
 [![Latest Version](https://img.shields.io/github/v/release/roileaf/pf2e-combater?display_name=tag&sort=semver&label=Latest%20Version)](https://github.com/roileaf/pf2e-combater/releases/latest)
 [![GitHub all releases](https://img.shields.io/github/downloads/roileaf/pf2e-combater/total)](https://github.com/roileaf/pf2e-combater/releases)
 
-PF2e Combater is three tools for Pathfinder 2e combat in Foundry VTT, in one small window:
+PF2e Combater is three tools for Pathfinder 2e combat in Foundry VTT, in one small window. It also runs on Starfinder 2e and, in early form, on D&D 5e (see [D&D 5e](#dd-5e)).
 
 - **🎯 Action tracker.** Counts the actions and reactions each creature spends, from chat cards, rolls and token movement. Handles Slowed, Stunned and Quickened, and runs **End turn**, **Delay** and **Ready**.
 - **🧭 Turn planner and executioner.** Reads the creature's real options and the battlefield, builds a turn that fits its actions, previews it on the canvas, and runs it step by step with undo.
@@ -28,7 +28,7 @@ Use any one without the others: a table that only wants the tracker can switch t
    `https://github.com/roileaf/pf2e-combater/releases/latest/download/module.json`
 3. Enable **PF2e Combater** and **socketlib** in your world.
 
-**Requires** Foundry VTT v14, the Pathfinder 2e or Starfinder 2e system and socketlib. See [Installation and Requirements](https://github.com/roileaf/pf2e-combater/wiki/Installation-and-Requirements).
+**Requires** Foundry VTT v14, the Pathfinder 2e, Starfinder 2e or D&D 5e (5.0+) system, and socketlib. See [Installation and Requirements](https://github.com/roileaf/pf2e-combater/wiki/Installation-and-Requirements).
 
 ## Quick start
 
@@ -50,6 +50,23 @@ More in [Getting Started](https://github.com/roileaf/pf2e-combater/wiki/Getting-
 | **Reference** | [Integrations](https://github.com/roileaf/pf2e-combater/wiki/Integrations) · [Settings](https://github.com/roileaf/pf2e-combater/wiki/Settings) · [FAQ and Troubleshooting](https://github.com/roileaf/pf2e-combater/wiki/FAQ-and-Troubleshooting) |
 
 What changed in each release: [CHANGELOG.md](CHANGELOG.md).
+
+## D&D 5e
+
+Early support, in the same module. In a 5e world the panel calls itself **Combater**. What's different from PF2e:
+
+- **Tracker:** one action, one bonus action, one reaction and movement in feet per turn. Dash adds your speed again. It counts chat cards, steps Combater runs and token moves, including uses straight from the sheet.
+- **Planner:** reads weapons, spells, features and magic consumables from their activities.
+  - **Economy:** it plans the action and free movement, then adds a bonus action when one is worth it.
+  - **Attacks:** Extra Attack and Multiattack make all their attacks. Opportunity attacks are priced into moves, with a bonus-action Disengage when it pays off.
+  - **Other features:** recharge abilities, legendary actions (with a suggestion at the end of each turn) and area spells are all planned.
+  - **Running steps:** each step runs through the system's own activity use, so slots, uses, templates and cards behave as from the sheet, and undo restores them.
+- **Reactions:** a "Hold your reaction" card suggests the reaction worth keeping. When an attack, damage or a spell lands in chat it turns into "Reaction now", e.g. "Shield turns Orc's hit into a miss."
+- **Tactics:** roles and temperaments are read from the sheet: class for characters; CR, attacks and traits for monsters. Rage, Hunter's Mark and Hex are timed sensibly.
+- **Flanking:** an optional world setting, off by default, with Advantage or +2. It prices attacks, plans moves into flanking squares, and applies to the roll itself.
+- **Intel:** the Intel window reads 5e sheets. Player plans use only what the party knows, and **Study** (2024 rules) is the 5e Recall Knowledge.
+
+The wiki still describes PF2e. Report 5e problems in the [issues](https://github.com/roileaf/pf2e-combater/issues).
 
 ## Works with
 

@@ -20,7 +20,7 @@ import { clearMovementCollisionCache } from "./readers/action/reach.js";
 import { promptRetchDc, promptRetchResult } from "./ui/retch-decision.js";
 import { MinimalPartsMenu } from "./ui/minimal-parts-menu.js";
 import { setSocket } from "./socket.js";
-import { t } from "./i18n.js";
+import { t, brandLoadedTranslations } from "./i18n.js";
 import { documentRelevantToContext } from "./state/context-relevance.js";
 import {
   captureMovementOrigin,
@@ -388,6 +388,9 @@ function actorUpdateChangesIntelLedger(changed) {
     || Object.hasOwn(flags, `-=${INTEL_REVEAL_MODE_FLAG}`)
   ));
 }
+
+// D&D 5e worlds call the module "Combater" (the package keeps its PF2e Combater title).
+Hooks.once("i18nInit", () => brandLoadedTranslations());
 
 Hooks.once("init", () => {
   const module = game.modules?.get?.(MODULE_ID);

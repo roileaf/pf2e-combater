@@ -1796,7 +1796,8 @@
       "JournalTraitFilters": "Filter by trait",
       "JournalCountOne": "1 creature",
       "OpenPortrait": "Show the full portrait",
-      "OpenDescription": "Show this creature's description"
+      "OpenDescription": "Show this creature's description",
+      "ViewTitleDnd5e": "Intel"
     },
     "MinionPlan": {
       "Minion": "Companion",

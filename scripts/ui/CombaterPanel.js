@@ -1,4 +1,5 @@
 import { autoFillAllowed, autoFillGapOnly } from "./panel/auto-fill-access.js";
+import { moduleTitle } from "../system.js";
 import { MODULE_ID, STORAGE_KEYS } from "../constants.js";
 import { SETTINGS, panelComponentsEnabled, playerAccessAllowed, settingOrDefault, trackerOnlyMode } from "../settings.js";
 import { projectContextForDraftDestination, SUSTAIN_A_SPELL_ACTION } from "../engine/action/builder/index.js";
@@ -254,7 +255,7 @@ class CombaterPanel extends HandlebarsApplicationMixin(ApplicationV2) {
 
   get title() {
     const actorName = this._context?.actor?.name;
-    return actorName ? `PF2e Combater - ${actorName}` : "PF2e Combater";
+    return actorName ? `${moduleTitle()} - ${actorName}` : moduleTitle();
   }
 
   static PARTS = {

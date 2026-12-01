@@ -34,6 +34,34 @@ export function isDnd5e(id = systemId()) {
   return systemFamily(id) === DND5E_SYSTEM_ID;
 }
 
+// The name the module shows: the package is "PF2e Combater"; a D&D 5e world just says "Combater".
+export const PACKAGE_TITLE = "PF2e Combater";
+export const DND5E_TITLE = "Combater";
+
+export function moduleTitle(id = systemId()) {
+  return isDnd5e(id) ? DND5E_TITLE : PACKAGE_TITLE;
+}
+
+export function brandedText(text, id = systemId()) {
+  return isDnd5e(id) ? String(text).replaceAll(PACKAGE_TITLE, DND5E_TITLE) : text;
+}
+
+// Rewrites the module's loaded strings (settings, keybinding, templates) for a 5e world.
+export function brandTranslations(translations, namespace, id = systemId()) {
+  if (!isDnd5e(id) || !translations?.[namespace]) return 0;
+  let changed = 0;
+  const walk = (node) => {
+    for (const [key, value] of Object.entries(node)) {
+      if (typeof value === "string" && value.includes(PACKAGE_TITLE)) {
+        node[key] = brandedText(value, id);
+        changed += 1;
+      } else if (value && typeof value === "object") walk(value);
+    }
+  };
+  walk(translations[namespace]);
+  return changed;
+}
+
 const EMPTY = Object.freeze({});
 
 // The system's own flag scope on a document (flags.pf2e on PF2e, flags.sf2e on SF2e). On SF2e, keys

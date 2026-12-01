@@ -5,6 +5,8 @@
 // module still reads correctly before i18n loads and lets the headless self-test assert real text.
 // Both Foundry's format() and the fallback use {placeholder} interpolation.
 
+import { brandedText, brandTranslations } from "./system.js";
+
 const NAMESPACE = "PF2E_COMBATER";
 
 function interpolate(template, data) {
@@ -20,7 +22,12 @@ export function t(key, fallback, data = null) {
     if (data && typeof i18n.format === "function") return i18n.format(fullKey, data);
     if (typeof i18n.localize === "function") return i18n.localize(fullKey);
   }
-  return interpolate(fallback, data);
+  return brandedText(interpolate(fallback, data));
+}
+
+// A D&D 5e world calls the module "Combater": rewrite the loaded strings once they're in.
+export function brandLoadedTranslations() {
+  return brandTranslations(globalThis.game?.i18n?.translations, NAMESPACE);
 }
 
 // The "PF2E_COMBATER.<key>" string for places Foundry localizes itself (template {{localize}},

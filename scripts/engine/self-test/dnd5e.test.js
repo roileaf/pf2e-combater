@@ -8,6 +8,8 @@ import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor 
 import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
 import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
+import { brandTranslations, moduleTitle } from "../../system.js";
+import { t as translate } from "../../i18n.js";
 import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legendarySuggestionText } from "../../systems/dnd5e/legendary.js";
 import { legendarySuggestionView } from "../../ui/panel/view-model.js";
 import { resolveTacticPersonality } from "../../rules/tactic-personality.js";
@@ -660,6 +662,16 @@ try {
   assert.match(posted[0].content, /Akra studies Skeleton: 16 vs DC 10/);
   delete globalThis.ChatMessage;
   delete globalThis.game.messages;
+
+  // --- Naming ----------------------------------------------------------------------------------------------
+  assert.equal(moduleTitle(), "Combater", "a 5e world calls it Combater");
+  assert.equal(moduleTitle("pf2e"), "PF2e Combater");
+  const strings = { PF2E_COMBATER: { Keybind: { ToggleName: "Toggle PF2e Combater" }, Other: "Unrelated" }, PF2E: { X: "PF2e Combater stays" } };
+  assert.equal(brandTranslations(strings, "PF2E_COMBATER"), 1);
+  assert.equal(strings.PF2E_COMBATER.Keybind.ToggleName, "Toggle Combater");
+  assert.equal(strings.PF2E.X, "PF2e Combater stays", "only the module's own strings change");
+  assert.equal(translate("Missing.Key", "Open the PF2e Combater panel."), "Open the Combater panel.", "fallback text too");
+  assert.equal(brandTranslations(strings, "PF2E_COMBATER", "pf2e"), 0, "PF2e worlds keep the package name");
 
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };
