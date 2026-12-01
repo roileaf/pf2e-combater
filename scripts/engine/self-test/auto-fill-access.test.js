@@ -61,6 +61,10 @@ try {
 
   withSettings({ playerAutoFillWhen: "always", hideAutoFillFromPlayers: true });
   assert.equal(autoFillAllowed(turn(2), player), false, "Hide Auto-fill from players still wins");
+  // Sherp: with Hide left on, "Last action only" did nothing and the last action showed no prompt.
+  withSettings({ playerAutoFillWhen: "last", hideAutoFillFromPlayers: true });
+  assert.equal(autoFillAllowed(turn(2), player), true, "Last action only is the more specific choice");
+  assert.equal(autoFillAllowed(turn(0), player), false, "and still holds Auto-fill back before that");
 
   // Auto-fill at turn start never runs for a player while it's held back.
   withSettings({ playerAutoFillWhen: "last", autoFillOnTurnStart: true });

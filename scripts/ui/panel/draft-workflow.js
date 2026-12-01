@@ -1,5 +1,6 @@
 import { MODULE_ID } from "../../constants.js";
-import { SETTINGS, runBrowserPicks, settingOrDefault } from "../../settings.js";
+import { runBrowserPicks } from "../../settings.js";
+import { autoFillHiddenFromPlayers } from "./auto-fill-access.js";
 import { executionReadinessForStep } from "../../engine/execution/state.js";
 import { centerFlanksTarget } from "../../readers/positional/flank-reader.js";
 import {
@@ -1461,7 +1462,7 @@ export async function autoFillPanelDraft(panel, { plan = null, forceFull = false
   try {
     if (!panel._canEditDraft()) return;
     // Respect the GM's "hide Auto-fill from players" setting regardless of how this was triggered.
-    if (game?.user?.isGM !== true && settingOrDefault(SETTINGS.hideAutoFillFromPlayers, false)) return;
+    if (autoFillHiddenFromPlayers(game?.user)) return;
     if (!panel._context) return;
     const draft = panel._readActiveDraftPlan();
     const replacingDraft = (draft.steps?.length ?? 0) > 0;

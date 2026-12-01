@@ -10,6 +10,14 @@ function playerAutoFillLimit() {
   return PLAYER_AUTO_FILL_MODES[settingOrDefault(SETTINGS.playerAutoFillWhen, "always")] ?? Infinity;
 }
 
+// "Hide Auto-fill from players" removes it outright, unless the GM also picked "Last action only"
+// (or "Last two"): that choice is the more specific one, and with Hide winning it did nothing at
+// all, which read as the last-action suggestion being broken.
+export function autoFillHiddenFromPlayers(user = globalThis.game?.user) {
+  if (user?.isGM === true) return false;
+  return settingOrDefault(SETTINGS.hideAutoFillFromPlayers, false) === true && playerAutoFillLimit() === Infinity;
+}
+
 /**
  * Whether this user may Auto-fill for the panel's creature right now. The GM always may.
  * Actions the player has planned themselves count like spent ones: with two steps in the plan and
@@ -18,7 +26,7 @@ function playerAutoFillLimit() {
  */
 export function autoFillAllowed(context, user = globalThis.game?.user, draft = null) {
   if (user?.isGM === true) return true;
-  if (settingOrDefault(SETTINGS.hideAutoFillFromPlayers, false)) return false;
+  if (autoFillHiddenFromPlayers(user)) return false;
   const limit = playerAutoFillLimit();
   if (limit === Infinity) return true;
   if (!context) return false;

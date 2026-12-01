@@ -217,7 +217,7 @@
       },
       "HideAutoFillFromPlayers": {
         "Name": "Hide Auto-fill from players",
-        "Hint": "Remove the Auto-fill button for players so they plan their own turns instead of accepting the generic recommendation. The GM still sees Auto-fill."
+        "Hint": "Remove the Auto-fill button for players so they plan their own turns instead of accepting the generic recommendation. The GM still sees Auto-fill. If \"Auto-fill for players\" is set to \"Last action only\" or \"Last two actions only\", that setting applies instead."
       },
       "NativeRollContextPreflight": {
         "Name": "Show PF2e check previews to players",
@@ -318,7 +318,7 @@
       },
       "PlayerAutoFillWhen": {
         "Name": "Auto-fill for players",
-        "Hint": "When players may use Auto-fill on their turn. \"Last action only\" turns it into a third-action suggester: players choose their first two actions themselves (planned or already used), and Auto-fill appears for the one action left, filling in around their steps. The GM always has Auto-fill.",
+        "Hint": "When players may use Auto-fill on their turn. \"Last action only\" turns it into a third-action suggester: players choose their first two actions themselves (planned or already used), and Auto-fill appears for the one action left, filling in around their steps. The two \"last\" choices apply even when \"Hide Auto-fill from players\" is on. The GM always has Auto-fill.",
         "Always": "Always",
         "LastTwo": "Last two actions only",
         "Last": "Last action only"

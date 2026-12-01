@@ -590,9 +590,13 @@
 .pf2e-combater.combater-panel.is-minimal {
   min-width: 0;
   max-width: calc(100vw - 24px);
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  /* The window stays wide (the narrow-bar queries measure it) and is meant to be invisible: only
+     the bar inside shows, as wide as its parts. UI theme modules frame every window root, which
+     drew a long empty box around a short bar, so these need important to outrank them. */
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   /* A full bar can outgrow the window (see min-width on .combater-shell.is-minimal); Foundry's
      window clips its content, which cut the expand button off at the window edge. */
   overflow: visible;
@@ -611,6 +615,14 @@
   display: none;
 }
 
+/* Themes also draw window frames as pseudo-elements on the root or its content. */
+.pf2e-combater.combater-panel.is-minimal::before,
+.pf2e-combater.combater-panel.is-minimal::after,
+.pf2e-combater.combater-panel.is-minimal > .window-content::before,
+.pf2e-combater.combater-panel.is-minimal > .window-content::after {
+  display: none !important;
+}
+
 .pf2e-combater.combater-panel.is-minimal .window-content {
   /* Foundry's dark theme blurs behind every window's content. Here the content is a full-width
      transparent strip, so it blurred the canvas beside the bar (and a filter over the live canvas
@@ -621,7 +633,9 @@
   container: combater-shell / inline-size;
   align-items: flex-start;
   overflow: visible;
-  background: transparent;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 /* Only as wide as the parts it shows, so hiding one (Customize minimal bar) closes the gap. */
