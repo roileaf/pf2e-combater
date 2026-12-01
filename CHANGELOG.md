@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.11.4]
+
+### Added
+
+- **Player: auto-open only on my turns.** A new client setting for players. The panel opens by itself when a turn of a creature you own starts and closes itself when that turn ends. A panel you opened yourself stays open. It needs "Auto-open on turn start", and it is off by default.
+
+### Fixed
+
+- **"Last action only" never offered Auto-fill for planned turns.** With "Auto-fill for players" set to "Last action only" (or "Last two actions only"), Auto-fill appeared only after the first actions had actually been used. Actions you have planned in the window now count too: plan two, and Auto-fill appears for the one that's left. It fills in around your steps and never replaces them.
+
 ## [2.11.3]
 
 ### Added
