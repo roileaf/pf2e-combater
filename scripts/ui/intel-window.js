@@ -554,6 +554,19 @@ export function journalEntryMatches({ searchText = "", traitKeys = "" } = {}, { 
   return [...traits].every((trait) => own.has(String(trait).toLowerCase()));
 }
 
+// What a read-only entry's header opens: the full portrait behind the thumbnail, and the creature's
+// own description (its public notes) once the viewer knows what the creature is.
+export function entryLinks(entry, { isGM = globalThis.game?.user?.isGM === true } = {}) {
+  const actor = entry?.actor;
+  const identity = entry?.values?.identity;
+  const identified = isGM || identity === true || (Array.isArray(identity) && identity.length > 0);
+  const img = String(actor?.img ?? "");
+  return {
+    portrait: Boolean(img) && !img.includes("mystery-man"),
+    description: identified && Boolean(String(actor?.system?.details?.publicNotes ?? "").trim()),
+  };
+}
+
 function windowContext(view, mode, { canResetAttempts = false } = {}) {
   const editable = mode === "edit" && view?.editable === true;
   const categories = view?.categories ?? [];
@@ -567,6 +580,7 @@ function windowContext(view, mode, { canResetAttempts = false } = {}) {
       { canResetAttempts: editable && canResetAttempts },
     ),
     ...(journal ? journalSearchFields(entry) : {}),
+    ...(editable ? {} : entryLinks(entry)),
   }));
   return {
     editable,
@@ -583,6 +597,8 @@ function windowContext(view, mode, { canResetAttempts = false } = {}) {
       }
       : null,
     journal: view?.journal === true,
+    portraitTooltip: t("Intel.OpenPortrait", "Show the full portrait"),
+    descriptionTooltip: t("Intel.OpenDescription", "Show this creature's description"),
     hasEntries: entries.length > 0,
     // One NPC: its Reveal all / Reset attempts sit in the window footer.
     singleEntry: entries.length === 1 ? entries[0] : null,
@@ -1059,8 +1075,54 @@ export class IntelWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     button.classList.add("is-open");
   }
 
+  _entryActor(element) {
+    const index = Number(element?.closest("[data-intel-entry]")?.dataset.intelEntryIndex);
+    return this._view?.entries?.[index]?.actor ?? null;
+  }
+
+  _openPortrait(element) {
+    const actor = this._entryActor(element);
+    const ImagePopout = globalThis.foundry?.applications?.apps?.ImagePopout;
+    if (!actor?.img || typeof ImagePopout !== "function") return;
+    // The name the entry shows, never the actor's own: the creature may still be unidentified.
+    const title = String(element.closest("[data-intel-entry]")?.querySelector("h3")?.textContent ?? "").trim();
+    new ImagePopout({ src: actor.img, window: { title } }).render({ force: true });
+  }
+
+  // The creature's public notes, shown under its header; a second click hides them.
+  async _toggleDescription(button) {
+    const article = button?.closest("[data-intel-entry]");
+    const header = article?.querySelector(".combater-intel-target-head");
+    if (!header) return;
+    const existing = article.querySelector("[data-intel-creature-description]");
+    if (existing) {
+      existing.remove();
+      button.setAttribute("aria-expanded", "false");
+      return;
+    }
+    const actor = this._entryActor(button);
+    const raw = String(actor?.system?.details?.publicNotes ?? "");
+    if (!raw.trim()) return;
+    const TextEditor = globalThis.foundry?.applications?.ux?.TextEditor?.implementation ?? globalThis.TextEditor;
+    const html = TextEditor?.enrichHTML
+      ? await TextEditor.enrichHTML(raw, { secrets: globalThis.game?.user?.isGM === true, rollData: actor.getRollData?.() ?? {}, relativeTo: actor })
+      : raw;
+    const block = document.createElement("div");
+    block.className = "combater-intel-ability-description combater-intel-creature-description";
+    block.dataset.intelCreatureDescription = "";
+    block.innerHTML = html;
+    header.after(block);
+    button.setAttribute("aria-expanded", "true");
+  }
+
   _onRender(context, options) {
     super._onRender(context, options);
+    for (const img of this.element.querySelectorAll("[data-intel-portrait]")) {
+      img.addEventListener("click", () => this._openPortrait(img));
+    }
+    for (const button of this.element.querySelectorAll("[data-intel-description]")) {
+      button.addEventListener("click", () => this._toggleDescription(button));
+    }
     for (const button of this.element.querySelectorAll("[data-intel-ability-info]")) {
       button.addEventListener("click", (event) => {
         // Inside the fact's <label>: don't tick the checkbox.

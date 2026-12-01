@@ -56,7 +56,7 @@ import {
   bestReadyStrikeFromOptions,
   heldMeleeBackingStrikesFromOptions,
 } from "../../engine/backing-strike.js";
-import { triggerMatchesContext } from "../../rules/event-context.js";
+import { eventKeysForText, triggerMatchesContext } from "../../rules/event-context.js";
 import { rechargeAvailability } from "../../engine/npc-recharge-state.js";
 import { pf2eActionName, t } from "../../i18n.js";
 
@@ -778,6 +778,9 @@ function readTriggerAvailability(trigger, context) {
   if (!trigger) return availability(true, "");
 
   if (triggerMatchesContext(trigger, context)) return availability(true, "");
+  // "Your turn begins" (Unleash Psyche): a plan is for the actor's own turn, so that moment is always
+  // part of it. Nothing else about the action is tracked here; the player decides whether it applies.
+  if (eventKeysForText(trigger).includes("turn-start")) return availability(true, "");
 
   return availability(false, t("Avail.TriggerNotActive", "Trigger is not active: {trigger}", { trigger }));
 }

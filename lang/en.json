@@ -1774,7 +1774,9 @@
       "PlayerLearnedCharacter": "{character} learned something new about a creature. Open its Intel to see it.",
       "PlayerLearnedParty": "The party learned something new about a creature. Open its Intel to see it.",
       "JournalTraitFilters": "Filter by trait",
-      "JournalCountOne": "1 creature"
+      "JournalCountOne": "1 creature",
+      "OpenPortrait": "Show the full portrait",
+      "OpenDescription": "Show this creature's description"
     },
     "MinionPlan": {
       "Minion": "Companion",

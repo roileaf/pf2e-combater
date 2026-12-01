@@ -54,12 +54,12 @@
           <article class="combater-intel-entry {{#if hasRevealed}}has-revealed{{/if}}" data-intel-entry data-intel-entry-index="{{index}}"{{#if searchText}} data-intel-search-text="{{searchText}}" data-intel-traits="{{traitKeys}}"{{/if}}>
             <header class="combater-intel-target-head">
               {{#if img}}
-                <img class="combater-intel-img" src="{{img}}" alt="">
+                <img class="combater-intel-img" src="{{img}}" alt=""{{#if portrait}} data-intel-portrait data-tooltip="{{@root.portraitTooltip}}"{{/if}}>
               {{else}}
                 <span class="combater-intel-img-placeholder"><i class="fa-solid fa-user-secret"></i></span>
               {{/if}}
               <div class="combater-intel-target-text">
-                <h3>{{name}}</h3>
+                <h3>{{#if description}}<button type="button" class="combater-intel-name-link" data-intel-description aria-expanded="false" data-tooltip="{{@root.descriptionTooltip}}">{{name}} <i class="fa-solid fa-book-open" aria-hidden="true"></i></button>{{else}}{{name}}{{/if}}</h3>
                 <span
                   class="combater-intel-progress-label"
                   data-intel-status

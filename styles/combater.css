@@ -6785,3 +6785,10 @@
 .pf2e-combater-intel-window .combater-intel-trait-filter { flex: none; width: auto; height: 22px; padding: 0 8px; border: 1px solid #343a43; border-radius: 999px; background: #1f2227; color: #b8c2cf; font-size: 11px; line-height: 20px; }
 .pf2e-combater-intel-window .combater-intel-trait-filter span { color: #8d9aab; pointer-events: none; }
 .pf2e-combater-intel-window .combater-intel-trait-filter.is-active { border-color: #79aee8; background: rgb(121 174 232 / 18%); color: #e3e8ee; }
+
+/* Intel (read-only): the thumbnail opens the portrait, the name opens the creature's description. */
+.pf2e-combater-intel-window .combater-intel-img[data-intel-portrait] { cursor: zoom-in; }
+.pf2e-combater-intel-window .combater-intel-name-link { display: inline-flex; align-items: center; gap: 6px; width: auto; height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+.pf2e-combater-intel-window .combater-intel-name-link:hover { text-decoration: underline; }
+.pf2e-combater-intel-window .combater-intel-name-link > i { font-size: 11px; opacity: 0.6; pointer-events: none; }
+.pf2e-combater-intel-window .combater-intel-creature-description { margin: 6px 0 8px; padding: 8px 10px; border: 1px solid #343a43; border-radius: 6px; background: #1f2227; max-height: 240px; overflow-y: auto; }

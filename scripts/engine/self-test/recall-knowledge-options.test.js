@@ -17,7 +17,7 @@ import {
   recallKnowledgeIntelRequest,
 } from "../../ui/recall-knowledge.js";
 import { unavailableActionRows } from "../../ui/browser-view.js";
-import { journalEntryMatches, journalSearchFields, journalTraitFilters } from "../../ui/intel-window.js";
+import { entryLinks, journalEntryMatches, journalSearchFields, journalTraitFilters } from "../../ui/intel-window.js";
 
 // --- A failed Recall Knowledge check is forgotten after enough in-game time ------------------------
 const HOUR = 3600;
@@ -140,6 +140,17 @@ assert.equal(recallKnowledgeAttemptExpired({ blocked: false, time: 0 }, { now: 9
   assert.equal(journalEntryMatches(journalSearchFields(ghoul), { query: "ghoul" }), false, "an unidentified creature isn't found by its real name");
   assert.deepEqual(journalTraitFilters([troll, ghoul, { name: "Ogre", revealed: { traits: ["Giant"] } }]).map((trait) => [trait.id, trait.count]),
     [["giant", 2], ["troll", 1], ["undead", 1]], "most common first");
+}
+
+// --- Read-only Intel: the thumbnail opens the portrait, the name opens the description -----------------
+{
+  const hound = { img: "hound.webp", system: { details: { publicNotes: "<p>Hell hounds hunt in packs.</p>" } } };
+  assert.deepEqual(entryLinks({ actor: hound, values: { identity: ["identity"] } }, { isGM: false }), { portrait: true, description: true });
+  assert.deepEqual(entryLinks({ actor: hound, values: { traits: ["fiend"] } }, { isGM: false }), { portrait: true, description: false },
+    "the description would name an unidentified creature");
+  assert.deepEqual(entryLinks({ actor: hound, values: {} }, { isGM: true }), { portrait: true, description: true });
+  assert.deepEqual(entryLinks({ actor: { img: "icons/svg/mystery-man.svg", system: { details: { publicNotes: " " } } }, values: { identity: true } }, { isGM: false }),
+    { portrait: false, description: false }, "nothing to open");
 }
 
 // --- House rule: three sections, two on a critical success ------------------------------------------

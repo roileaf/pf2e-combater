@@ -13113,6 +13113,35 @@ const activeFailedCheckTrigger = readActionSources({
 }).find((action) => action.slug === "lucky-retry");
 assert.equal(activeFailedCheckTrigger.available, true);
 
+// A "Your turn begins" free action (Unleash Psyche) is usable in a plan: the plan is that turn.
+const turnStartTrigger = readActionSources({
+  ...triggeredActionContext,
+  actor: {
+    document: {
+      ...triggeredActionContext.actor.document,
+      itemTypes: {
+        ...triggeredActionContext.actor.document.itemTypes,
+        action: [{
+          id: "unleash-psyche",
+          name: "Unleash Psyche",
+          type: "action",
+          system: {
+            slug: "unleash-psyche",
+            actionType: { value: "free" },
+            actions: { value: null },
+            traits: { value: ["psychic"] },
+            description: {
+              value: "<p><strong>Trigger</strong> Your turn begins.</p><p><strong>Requirements</strong> You're in an encounter, you Cast a Spell on your previous turn, and you aren't stupefied.</p><hr /><p>Your psyche is unleashed.</p>",
+            },
+          },
+        }],
+      },
+    },
+  },
+}).find((action) => action.slug === "unleash-psyche");
+assert.equal(turnStartTrigger.trigger, "Your turn begins.");
+assert.deepEqual([turnStartTrigger.available, turnStartTrigger.unavailableReason ?? ""], [true, ""], "a turn-start trigger is active while planning your turn");
+
 // Reactions (unlike triggered free actions) should be listed as available on the actor's own
 // turn even when their trigger is not currently firing — the trigger is shown for reference.
 const reactionFeatContext = {

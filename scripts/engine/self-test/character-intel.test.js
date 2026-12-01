@@ -218,6 +218,14 @@ assert.deepEqual(intelAudienceIds({}), ["party"]);
     assert.equal(p1.journal, true);
     assert.equal(p1.editable, false, "read-only");
     assert.deepEqual(p1.entries.map((entry) => entry.name), ["Skeleton Guard", "Unknown creature"], "Ezren's player: the party's creature by name, and one only Ezren knows (identity unknown)");
+    // An unidentified creature goes by its token's name, as it does in the combat tracker's Intel.
+    const scenes = { contents: [
+      { tokens: { contents: [{ actorId: "Wraith", name: "Elsewhere Name" }] } },
+      { active: true, tokens: { contents: [{ actorId: "Wraith", name: "Hidden Name", hidden: true }, { actorId: "Wraith", name: "Pale Shape" }, { actorId: "Skeleton Guard", name: "Bony Thing" }] } },
+    ] };
+    globalThis.game = { user: { id: "p1", isGM: false }, actors: { contents: [ezren, kyra], get: () => null }, i18n: { localize: (key) => key } };
+    assert.deepEqual(knownCreaturesView({ actors, user: globalThis.game.user, scenes }).entries.map((entry) => entry.name), ["Pale Shape", "Skeleton Guard"],
+      "the active scene's visible token names it; an identified creature keeps its real name");
     const p2 = journal({ id: "p2", isGM: false });
     assert.deepEqual(p2.entries.map((entry) => entry.name), ["Skeleton Guard"], "Kyra's player doesn't see what only Ezren learned");
     const gm = journal({ id: "gm", isGM: true });

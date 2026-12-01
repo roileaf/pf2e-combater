@@ -1118,16 +1118,40 @@ function hasAnyIntelFlag(actor) {
     .some((key) => rawFlag(actor, key) != null);
 }
 
+// The name each creature's token shows on the map, by actor id: what a player has already seen it
+// called (a mystified token keeps its mystified name). Hidden tokens don't count; the scene being
+// viewed wins, then the active one, then any other.
+function seenTokenNames(scenes) {
+  const list = scenes?.contents ?? Array.from(scenes ?? []);
+  const rank = (scene) => (scene?.isView === true ? 0 : scene?.active === true ? 1 : 2);
+  const names = new Map();
+  for (const scene of list.toSorted((left, right) => rank(left) - rank(right))) {
+    for (const token of scene?.tokens?.contents ?? Array.from(scene?.tokens ?? [])) {
+      const actorId = token?.actorId ?? token?.actor?.id;
+      const name = String(token?.name ?? "").trim();
+      if (actorId && name && token?.hidden !== true && !names.has(actorId)) names.set(actorId, name);
+    }
+  }
+  return names;
+}
+
 // Every creature the viewer knows something about, on any scene or none, in or out of combat: the
 // "Known creatures" journal. A player sees the party's intel plus their own characters'; the GM
 // sees everything anyone learned. Read-only.
-export function knownCreaturesView({ actors = null, user = globalThis.game?.user } = {}) {
+export function knownCreaturesView({ actors = null, user = globalThis.game?.user, scenes = globalThis.game?.scenes } = {}) {
   const isGM = user?.isGM === true;
   const all = actors ?? globalThis.game?.actors?.contents ?? Array.from(globalThis.game?.actors ?? []);
+  const tokenNames = isGM ? new Map() : seenTokenNames(scenes);
   const intelTargets = all
     .filter((actor) => isNpcIntelTarget({ actor }) && hasAnyIntelFlag(actor))
-    // A player sees the creature's name only once its identity is known (targetName falls back).
-    .map((actor) => ({ actor, id: actor.id, uuid: actor.uuid, name: isGM ? actor.name : t("Intel.UnknownCreature", "Unknown creature") }));
+    // A player sees the creature's real name only once its identity is known (targetName falls
+    // back). Until then it goes by the name on its token, as it does in the combat tracker's Intel.
+    .map((actor) => ({
+      actor,
+      id: actor.id,
+      uuid: actor.uuid,
+      name: isGM ? actor.name : tokenNames.get(actor.id) ?? t("Intel.UnknownCreature", "Unknown creature"),
+    }));
   const view = intelLedgerView({ isGM: false, intelKnowerIds: isGM ? null : viewerIntelKnowerIds(user), intelTargets });
   const entries = view.entries
     .filter((entry) => entry.hasRevealed && (isGM || Object.values(entry.revealed ?? {}).some((values) => values.length) || entry.details?.revealed))
