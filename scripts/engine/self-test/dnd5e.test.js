@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { actionBudget, quickenedEligible, turnActionPool } from "../action/budget.js";
-import { activationCost, dnd5eBudget, dnd5eTurnPool } from "../../systems/dnd5e/economy.js";
-import { activityRange, averageFormula, buildDnd5eCandidates, hitChance, saveFailChance } from "../../systems/dnd5e/actions.js";
-import { opportunityProvokers, withDnd5eBonusActions, withDnd5eOpportunityAttacks, withDnd5eTurnPasses } from "../../systems/dnd5e/planning.js";
+import { activationCost, dnd5eBudget, dnd5eTurnPool, dnd5eWithExtraActions } from "../../systems/dnd5e/economy.js";
+import { ACTION_SURGE_HELD_SCORE, activityRange, averageFormula, buildDnd5eCandidates, hitChance, saveFailChance } from "../../systems/dnd5e/actions.js";
+import { ACTION_SURGE_COST, movePathPoints, offHandAllowed, opportunityProvokers, withDnd5eActionSurge, withDnd5eBonusActions, withDnd5eOpportunityAttacks, withDnd5eTurnPasses } from "../../systems/dnd5e/planning.js";
+import { actorMovementOptions, preferredActorMovement } from "../../readers/actor-profile.js";
 import { dnd5eSpent, readDnd5eChatAction } from "../../systems/dnd5e/tracker.js";
-import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor } from "../../systems/dnd5e/execution.js";
+import { executeDnd5eActivity, prepareAttackMode, resourceRevertOp, resourceSnapshot, resourceSnapshotAfter, revertDnd5eResources, spellSlotFor } from "../../systems/dnd5e/execution.js";
 import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
 import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
 import { createAreaRegionData } from "../area/region.js";
+import { computeAreaMarker } from "../action/builder/projection.js";
 import { brandTranslations, moduleTitle } from "../../system.js";
 import { t as translate } from "../../i18n.js";
 import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legendarySuggestionText } from "../../systems/dnd5e/legendary.js";
@@ -462,6 +464,10 @@ try {
   assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat)?.combatant.id, "cw", "an off-turn attack is an opportunity attack or a readied action");
   assert.equal(reactionCardSpend(reactionUsage("action", "o1"), trackingCombat), null, "the raider's own turn action isn't a reaction");
   assert.equal(reactionCardSpend(reactionUsage("bonus", "wt"), trackingCombat), null);
+  // A legendary Tail Attack: the feature's card, then the tail's own "action" card. Neither is a reaction.
+  assert.equal(reactionCardSpend(reactionUsage("legendary", "wt"), trackingCombat), null, "a legendary action isn't a reaction");
+  assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat), null, "the attack a legendary action makes isn't a reaction either");
+  assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat)?.combatant.id, "cw", "the next off-turn attack is an opportunity attack again");
   delete globalThis.game.combat;
 
   // --- Legendary suggestions -------------------------------------------------------------------------
@@ -686,6 +692,248 @@ try {
   assert.match(posted[0].content, /Akra studies Skeleton: 16 vs DC 10/);
   delete globalThis.ChatMessage;
   delete globalThis.game.messages;
+
+  // A cantrip that deals nothing on a successful save is worth less than one that halves.
+  const flame = (onSave) => {
+    const cantrip = spell({ id: `sf-${onSave}`, name: `Flame ${onSave}`, level: 0, type: "save", save: "dex", dc: 13, damage: "2d8" });
+    cantrip.system.activities.contents[0].damage = { onSave, parts: [] };
+    return buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [cantrip] } } }).candidates.find((candidate) => candidate.name === `Flame ${onSave}`);
+  };
+  assert.equal(flame("none").dnd5e.damageOnSave, "none");
+  assert.ok(flame("none").score < flame("half").score, "Sacred Flame: nothing on a success");
+
+  // 0 HP: a dying character only makes death saves; a dead ally isn't worth a heal.
+  const dying = buildDnd5eCandidates({ ...context, profile: { ...context.profile, hp: { percent: 0 } } });
+  assert.equal(dying.candidates.length, 0);
+  assert.match(dying.rejected[0].reason, /death saving throw/);
+  const deadNpc = { id: "dn", name: "Dead Guard", distance: 10, hpPercent: 0, actor: { type: "npc" } };
+  const dyingPc = { id: "dp", name: "Dying Fighter", distance: 10, hpPercent: 0, actor: { type: "character" } };
+  const healFor = (allies) => buildDnd5eCandidates({ ...context, allies }).candidates.find((candidate) => candidate.name === "Healing Word");
+  assert.equal(healFor([deadNpc]), undefined, "no healing for the dead");
+  assert.equal(healFor([deadNpc, dyingPc]).preferredTarget?.name, "Dying Fighter", "the dying character gets it");
+
+  assert.equal(extraAttackCount({ items: [{ name: "Extra Attack" }, { name: "Two Extra Attacks" }] }), 3, "2024: Two Extra Attacks");
+  assert.equal(extraAttackCount({ items: [{ name: "Three Extra Attacks" }] }), 4, "2024: Three Extra Attacks");
+
+  // Spirit Guardians: the cast draws the aura, the second activity rolls its damage. One option,
+  // priced with that damage; the damage activity on its own isn't offered.
+  const guardians = {
+    id: "sg", name: "Spirit Guardians", type: "spell", img: "",
+    system: {
+      level: 3, prepared: 1, method: "spell", properties: new Set(["concentration"]),
+      description: { value: "<p>You can designate any number of creatures you can see to be unaffected by it.</p>" },
+      activities: activities([
+        { id: "cast", type: "utility", activation: { type: "action" }, range: { units: "self" }, target: { affects: { type: "creature" }, template: { type: "radius", size: 15 } }, labels: {} },
+        { id: "dmg", type: "save", activation: { type: "action" }, range: { units: "spec" }, save: { ability: new Set(["wis"]), dc: { value: 13 } }, damage: { onSave: "half", parts: [] }, labels: { damages: [{ formula: "3d8" }] }, target: { affects: { type: "creature" }, template: { type: "" } } },
+      ]),
+    },
+  };
+  const guardianOptions = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [guardians], system: { spells: { spell3: { value: 1, max: 1, level: 3 } } } } } }).detected.filter((candidate) => candidate.item?.id === "sg");
+  assert.equal(guardianOptions.length, 1, "one Spirit Guardians option");
+  assert.equal(guardianOptions[0].name, "Spirit Guardians");
+  assert.equal(guardianOptions[0].activityId, "cast", "the cast runs (it draws the aura)");
+  assert.equal(guardianOptions[0].role, "save-damage");
+  assert.equal(guardianOptions[0].dnd5e.saveDc, 13);
+  assert.ok(guardianOptions[0].averageDamage > 13, "priced with the damage activity's 3d8");
+  assert.equal(guardianOptions[0].targetingProfile.enemiesOnly, true, "the caster spares allies");
+
+  // Cubes: a Thunderwave from self isn't centered on the caster, and its planned spot carries to the step.
+  const thunderwave = spell({ id: "tw", name: "Thunderwave", level: 1, type: "save", save: "con", dc: 13, damage: "2d8" });
+  Object.assign(thunderwave.system.activities.contents[0], { range: { units: "self" }, target: { affects: { type: "creature" }, template: { type: "cube", size: 15 } } });
+  const twCandidate = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [thunderwave] } } }).detected.find((candidate) => candidate.name === "Thunderwave");
+  assert.equal(twCandidate.targetingProfile.selfCentered, false);
+  assert.equal(twCandidate.targetingProfile.cubeFromSelf, true);
+  const cubeMarker = computeAreaMarker({ token: { id: "t1", center: { x: 0, y: 0 } } }, { ...twCandidate, activityProfile: { areaPlacementCenter: { x: 200, y: 50 } } });
+  assert.deepEqual({ shape: cubeMarker.shape, center: cubeMarker.center, distance: cubeMarker.distance }, { shape: "cube", center: { x: 200, y: 50 }, distance: 15 });
+
+  // One leveled spell a turn: Fireball as the action leaves no room for a Healing Word.
+  const fireballStep = { id: "fb3", name: "Fireball", actionCost: 1, score: 300, dnd5e: { spellLevel: 3 } };
+  const healingBonus = { id: "hw1", name: "Healing Word", actionCost: "bonus", score: 80, available: true, dnd5e: { spellLevel: 1 } };
+  const shillelagh = { id: "sh0", name: "Shillelagh", actionCost: "bonus", score: 20, available: true, dnd5e: { spellLevel: 0 } };
+  assert.deepEqual(withDnd5eBonusActions([{ steps: [fireballStep], score: 300 }], [healingBonus, shillelagh])[0].steps.map((step) => step.name), ["Fireball", "Shillelagh"], "no second slot spell");
+  assert.deepEqual(withDnd5eBonusActions([{ steps: [{ id: "fbolt", name: "Fire Bolt", actionCost: 1, score: 50, dnd5e: { spellLevel: 0 } }], score: 50 }], [healingBonus])[0].steps.map((step) => step.name), ["Fire Bolt", "Healing Word"], "a cantrip leaves room for Healing Word");
+
+  // --- Concentration --------------------------------------------------------------------------------------
+  const bless = spell({ id: "bless", name: "Bless", level: 1, type: "utility" });
+  bless.system.properties = new Set(["concentration"]);
+  const blessed = (concentrationItems) => buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [bless], concentration: { items: new Set(concentrationItems), effects: new Set() } } } });
+  const blessScore = (items) => { const b = blessed(items); return [...b.candidates, ...b.rejected.map((entry) => entry.action)].find((candidate) => candidate.name === "Bless"); };
+  const freshBless = blessScore([]);
+  const recast = blessScore([bless]);
+  assert.ok(recast.score <= -200 && /Already concentrating on Bless/.test(recast.reasons.join(" ")), "don't recast a running concentration spell");
+  const swap = blessScore([{ id: "web", name: "Web" }]);
+  assert.ok(swap.score < freshBless.score && swap.reasons.some((reason) => /Ends your concentration on Web/.test(reason)), "a new concentration spell ends the old one");
+
+  // --- Flying, swimming and climbing speeds ----------------------------------------------------------------
+  assert.deepEqual(preferredActorMovement({ system: { attributes: { movement: { walk: 0, fly: 20, hover: true } } } }), { action: "fly", speed: 20 }, "a Beholder flies");
+  assert.deepEqual(preferredActorMovement({ system: { attributes: { movement: { walk: 10, fly: 80 } } } }), { action: "fly", speed: 80 }, "a Giant Eagle plans at its fly speed");
+  assert.deepEqual(preferredActorMovement({ system: { attributes: { movement: { walk: 0, swim: 40 } } } }), { action: "swim", speed: 40 }, "a Shark swims");
+  assert.deepEqual(preferredActorMovement({ system: { attributes: { movement: { walk: 30, climb: 30 } } } }), { action: "walk", speed: 30 }, "climbing isn't picked over walking");
+  assert.deepEqual(actorMovementOptions({ system: { attributes: { movement: { walk: 30, burrow: 15, climb: 20 } } } }).map((option) => option.action), ["walk", "climb", "burrow"], "every speed is offered");
+  assert.equal(turnActionPool({ speed: preferredActorMovement({ system: { attributes: { movement: { walk: 0, fly: 20 } } } }).speed, conditions: { slugs: [] } }).movementFeet, 20, "the turn's feet come from the fly speed");
+
+  // --- Action Surge -----------------------------------------------------------------------------------------
+  const surgeCard = readDnd5eChatAction({ type: "usage", system: { activation: { type: "special" }, activity: { uuid: "Actor.f.Item.as.Activity.a", type: "utility" }, item: { name: "Action Surge", uuid: "Actor.f.Item.as" } } });
+  assert.equal(surgeCard?.actionSurge, true, "an Action Surge card is read");
+  assert.equal(surgeCard.cost, 0, "it spends nothing");
+  const surged = dnd5eSpent([{ cost: 1 }, surgeCard, { cost: 1 }]);
+  assert.deepEqual([surged.normal, surged.extraActions], [2, 1]);
+  assert.equal(dnd5eBudget(dnd5eWithExtraActions(pool, surged.extraActions), surged).normalActions, 0, "two actions spent of two");
+  assert.equal(dnd5eBudget(dnd5eWithExtraActions(pool, 1), { normal: 1 }).normalActions, 1, "the surge's action is still there");
+  assert.equal(dnd5eWithExtraActions(dnd5eTurnPool({ speed: 30, conditions: { slugs: ["stunned"] } }), 1).normalActions, 0, "no surge while stunned");
+  const actionSurge = { id: "as", name: "Action Surge", type: "feat", img: "", system: { identifier: "action-surge", uses: { max: 1, value: 1, spent: 0 }, activities: activities([{ id: "asa", type: "utility", activation: { type: "special" }, range: {}, target: {} }]) } };
+  const surgeFighter = { ...actor, items: [sword, actionSurge] };
+  const surgeBuilt = buildDnd5eCandidates({ ...context, actor: { document: surgeFighter } });
+  const surgeCandidate = surgeBuilt.candidates.find((candidate) => candidate.dnd5e?.actionSurge);
+  assert.ok(surgeCandidate, "Action Surge is a candidate though its activation is special");
+  assert.deepEqual([surgeCandidate.actionCost, surgeCandidate.score], [0, ACTION_SURGE_HELD_SCORE], "free, and never worth anything on its own");
+  const usedSurge = buildDnd5eCandidates({ ...context, actor: { document: surgeFighter }, actionTracker: { entries: [{ actionSurge: true, cost: 0 }] } });
+  assert.ok(usedSurge.rejected.some((entry) => entry.action.dnd5e?.actionSurge), "one Action Surge a turn");
+  const hardHit = { id: "hit", name: "Longsword", actionCost: 1, score: 120, available: true };
+  const surgePlan = withDnd5eActionSurge([{ steps: [hardHit], score: 120 }], [surgeCandidate, hardHit])[0];
+  assert.deepEqual(surgePlan.steps.map((step) => step.name), ["Longsword", "Action Surge", "Longsword"], "surge for a second Attack action");
+  assert.equal(surgePlan.score, 120 + 120 - ACTION_SURGE_COST);
+  const weakHit = { ...hardHit, score: 30 };
+  assert.equal(withDnd5eActionSurge([{ steps: [weakHit], score: 30 }], [surgeCandidate, weakHit])[0].steps.length, 1, "not worth the use on a weak action");
+  assert.equal(withDnd5eActionSurge([{ steps: [], score: 0 }], [surgeCandidate, hardHit])[0].steps.length, 0, "the turn's own action comes first");
+  const strayed = withDnd5eActionSurge([{ steps: [{ ...surgeCandidate }], score: ACTION_SURGE_HELD_SCORE }], [surgeCandidate, weakHit])[0];
+  assert.deepEqual([strayed.steps.length, strayed.score], [0, 0], "a surge the search planned alone is dropped");
+  assert.deepEqual(withDnd5eTurnPasses([{ steps: [hardHit], score: 120 }], {}, [surgeCandidate, hardHit], { normalActions: 2 })[0].steps.length, 1, "with two actions left there's nothing to surge for");
+
+  // --- Undo: every consumption target, a used-up item, concentration ----------------------------------------
+  const kiItem = { id: "ki", type: "feat", system: { uses: { spent: 1, max: 5 } }, toObject: () => ({ _id: "ki" }) };
+  const fighterClass = { id: "cls", type: "class", system: { hd: { spent: 0 } }, toObject: () => ({ _id: "cls" }) };
+  const flurryActivity = { id: "fl", uses: { spent: 0 }, consumption: { targets: [
+    { type: "itemUses", target: "ki", value: 1 }, { type: "attribute", target: "resources.primary.value", value: 1 }, { type: "hitDice", target: "smallest", value: 1 },
+  ] } };
+  const flurry = { id: "flurry", type: "feat", system: { uses: { spent: 0 }, activities: activities([flurryActivity]) }, toObject: () => ({ _id: "flurry" }) };
+  const monkItems = new Map([["ki", kiItem], ["cls", fighterClass], ["flurry", flurry]]);
+  const monk = { uuid: "Actor.m", system: { spells: {}, resources: { primary: { value: 3 } } }, items: monkItems };
+  const monkBefore = resourceSnapshot(monk, flurry, flurryActivity);
+  kiItem.system.uses.spent = 2;
+  monk.system.resources.primary.value = 2;
+  fighterClass.system.hd.spent = 1;
+  const monkOp = resourceRevertOp(monkBefore, resourceSnapshotAfter(monk, monkBefore, flurry, flurryActivity));
+  assert.deepEqual(monkOp.otherItems, { ki: { uses: 1 }, cls: { hitDice: 0 } }, "Ki/Focus and hit dice come back");
+  assert.deepEqual(monkOp.attributes, { "resources.primary.value": 3 }, "an attribute resource comes back");
+  // A compendium feature's target names the compendium Ki item; the actor's copy is found by its source.
+  const sourcedKi = { id: "localKi", type: "feat", system: { uses: { spent: 0 } } };
+  const sourcedActivity = { id: "fl2", consumption: { targets: [{ type: "itemUses", target: "Compendium.dnd5e.classfeatures.Item.10b6z2W1txNkrGP7" }] } };
+  const sourcedMonk = { system: { spells: {} }, items: new Map([["localKi", sourcedKi]]), sourcedItems: new Map([["Compendium.dnd5e.classfeatures.Item.10b6z2W1txNkrGP7", new Set([sourcedKi])]]) };
+  assert.deepEqual(Object.keys(resourceSnapshot(sourcedMonk, flurry, sourcedActivity).otherItems), ["localKi"], "a compendium uuid target resolves to the actor's copy");
+  const undoCalls = [];
+  const undoActor = {
+    effects: new Map(), items: new Map([["ki", kiItem], ["cls", fighterClass]]),
+    update: async (data) => undoCalls.push(["actor", data]),
+    createEmbeddedDocuments: async (type, data, options) => undoCalls.push(["create", type, data.map((entry) => entry._id), options]),
+    deleteEmbeddedDocuments: async (type, ids) => undoCalls.push(["delete", type, ids]),
+    updateEmbeddedDocuments: async (type, data) => undoCalls.push(["updateItems", type, data]),
+  };
+  await revertDnd5eResources(monkOp, { actor: undoActor });
+  assert.deepEqual(undoCalls.find((call) => call[0] === "actor")[1], { "system.resources.primary.value": 3 });
+  assert.deepEqual(undoCalls.find((call) => call[0] === "updateItems")[2], [{ _id: "ki", "system.uses.spent": 1 }, { _id: "cls", "system.hd.spent": 0 }]);
+
+  const potionActivity = { id: "drink", uses: { spent: 0 } };
+  const potion = { id: "pot", type: "consumable", system: { quantity: 1, uses: { spent: 0 } }, toObject: () => ({ _id: "pot", name: "Potion of Healing" }) };
+  const drinker = { uuid: "Actor.p", system: { spells: {} }, items: new Map([["pot", potion]]) };
+  const potionBefore = resourceSnapshot(drinker, potion, potionActivity);
+  drinker.items.delete("pot");
+  const potionOp = resourceRevertOp(potionBefore, resourceSnapshotAfter(drinker, potionBefore, potion, potionActivity));
+  assert.equal(potionOp.recreateItem?._id, "pot", "the last potion comes back");
+  undoCalls.length = 0;
+  await revertDnd5eResources(potionOp, { actor: { ...undoActor, items: new Map() } });
+  assert.deepEqual(undoCalls.find((call) => call[0] === "create"), ["create", "Item", ["pot"], { keepId: true }], "recreated with its id");
+
+  const oldWeb = { id: "web", toObject: () => ({ _id: "web", name: "Concentrating: Web" }) };
+  const concentrator = { uuid: "Actor.c", system: { spells: { spell2: { value: 2, max: 3, level: 2 } } }, items: new Map(), concentration: { effects: new Set([oldWeb]), items: new Set() } };
+  const holdBefore = resourceSnapshot(concentrator, null, null);
+  concentrator.system.spells.spell2.value = 1;
+  concentrator.concentration.effects = new Set([{ id: "hold", toObject: () => ({ _id: "hold" }) }]);
+  const holdOp = resourceRevertOp(holdBefore, resourceSnapshotAfter(concentrator, holdBefore, null, null));
+  assert.deepEqual([holdOp.removeEffects, holdOp.restoreEffects.map((effect) => effect._id)], [["hold"], ["web"]], "the cast's concentration ends, the one it replaced returns");
+  undoCalls.length = 0;
+  await revertDnd5eResources(holdOp, { actor: { ...undoActor, effects: new Map([["hold", {}]]) } });
+  assert.deepEqual(undoCalls.slice(0, 2).map((call) => call.slice(0, 3)), [["delete", "ActiveEffect", ["hold"]], ["create", "ActiveEffect", ["web"]]]);
+
+  // --- Damage-type bypasses ---------------------------------------------------------------------------------
+  const werewolf = { name: "Werewolf", actor: { system: { traits: { di: { value: new Set(["bludgeoning", "piercing", "slashing"]), bypasses: new Set(["mgc", "sil"]) }, dr: { value: new Set() }, dv: { value: new Set() } } } } };
+  assert.equal(damageMultiplier(werewolf, ["slashing"]).multiplier, 0, "a mundane sword does nothing");
+  assert.equal(damageMultiplier(werewolf, ["slashing"], { properties: ["mgc"] }).multiplier, 1, "a magic sword gets through");
+  assert.equal(damageMultiplier(werewolf, ["slashing"], { properties: ["sil"] }).multiplier, 1, "so does a silvered one");
+  assert.equal(damageMultiplier(werewolf, ["slashing"], { properties: ["ada"] }).multiplier, 0, "adamantine doesn't");
+  const knownWerewolf = { name: "Werewolf", immunities: [{ type: "slashing", bypasses: ["mgc"] }] };
+  assert.equal(damageMultiplier(knownWerewolf, ["slashing"], { properties: ["mgc"] }).multiplier, 1, "a board entry's known defenses keep their bypasses");
+  const magicSword = weapon({ id: "msword", name: "Longsword +1", toHit: 6, damage: "1d8 + 4" });
+  magicSword.system.properties = new Set(["mgc"]);
+  const wolfFight = (blade) => buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [blade] } }, enemies: [{ ...goblin, name: "Werewolf", actor: { system: { ...werewolf.actor.system, attributes: { hp: { value: 58 } } } } }] });
+  const swordVsWolf = wolfFight({ ...sword, system: { ...sword.system, activities: activities([{ ...sword.system.activities.contents[0], damage: { parts: [{ types: ["slashing"] }] } }]) } });
+  const magicVsWolf = wolfFight({ ...magicSword, system: { ...magicSword.system, activities: activities([{ ...magicSword.system.activities.contents[0], damage: { parts: [{ types: ["slashing"] }] } }]) } });
+  const mundaneScore = [...swordVsWolf.candidates, ...swordVsWolf.rejected.map((entry) => entry.action)].find((candidate) => candidate.name === "Longsword").score;
+  const magicScore = magicVsWolf.candidates.find((candidate) => candidate.name === "Longsword +1").score;
+  assert.ok(magicScore > mundaneScore + 50, "the magic weapon is the one that hurts a werewolf");
+
+  // --- Ranged attacks: long range and a foe within 5 feet ---------------------------------------------------
+  const longbow = weapon({ id: "lb", name: "Longbow", toHit: 6, damage: "1d8 + 3", type: "ranged", range: 150, reach: null });
+  longbow.system.range.long = 600;
+  const archerActor = { ...actor, items: [longbow] };
+  const shootAt = (enemies) => buildDnd5eCandidates({ ...context, actor: { document: archerActor }, enemies }).candidates.find((candidate) => candidate.name === "Longbow");
+  const farOrc = { ...goblin, id: "o1", name: "Orc", distance: 300, ac: 13 };
+  const longShot = shootAt([farOrc]);
+  assert.ok(longShot, "a target past normal range is still in range");
+  assert.ok(longShot.reasons.some((reason) => /past normal range/.test(reason)), "at disadvantage");
+  const nearShot = shootAt([{ ...farOrc, distance: 100 }]);
+  assert.ok(nearShot.score > longShot.score && !nearShot.reasons.some((reason) => /Disadvantage/.test(reason)), "within normal range: no disadvantage");
+  assert.equal(shootAt([{ ...farOrc, distance: 700 }]), undefined, "past long range is out of range");
+  const pinned = shootAt([{ ...farOrc, distance: 100 }, { ...goblin, id: "g9", name: "Goblin", distance: 5, ac: 30 }]);
+  assert.ok(pinned.reasons.some((reason) => /Goblin is within 5 feet/.test(reason)), "an enemy within 5 feet gives disadvantage");
+  assert.ok(pinned.score < nearShot.score);
+  const stunnedNeighbor = shootAt([{ ...farOrc, distance: 100 }, { ...goblin, id: "g9", name: "Goblin", distance: 5, ac: 30, conditions: { slugs: ["stunned"] } }]);
+  assert.ok(!stunnedNeighbor.reasons.some((reason) => /within 5 feet/.test(reason)), "an incapacitated neighbor doesn't");
+
+  // --- Two-weapon fighting ----------------------------------------------------------------------------------
+  const lightBlade = (id, name) => {
+    const blade = weapon({ id, name, toHit: 5, damage: "1d6 + 3" });
+    blade.system.properties = new Set(["lgt", "fin"]);
+    return blade;
+  };
+  const twinActor = { ...actor, items: [lightBlade("ssA", "Shortsword"), lightBlade("ssB", "Scimitar")], system: { ...actor.system, abilities: { str: { mod: 0 }, dex: { mod: 3 } } } };
+  const twin = buildDnd5eCandidates({ ...context, actor: { document: twinActor } });
+  const offHand = twin.candidates.find((candidate) => candidate.id === "dnd5e-offhand-ssB");
+  assert.ok(offHand, "a second light weapon gives an off-hand attack");
+  assert.equal(offHand.actionCost, "bonus");
+  assert.equal(offHand.averageDamage, 3.5, "no ability modifier on the off-hand damage");
+  assert.equal(twin.candidates.find((candidate) => candidate.name === "Shortsword").dnd5e.lightMelee, true);
+  assert.equal(buildDnd5eCandidates({ ...context, actor: { document: { ...twinActor, items: [lightBlade("ssA", "Shortsword"), sword] } } }).candidates.some((candidate) => candidate.dnd5e?.offHand), false, "needs two light weapons");
+  const styled = buildDnd5eCandidates({ ...context, actor: { document: { ...twinActor, items: [...twinActor.items, { id: "twf", name: "Fighting Style: Two-Weapon Fighting", type: "feat", system: { activities: activities([]) } }] } } });
+  assert.equal(styled.candidates.find((candidate) => candidate.id === "dnd5e-offhand-ssB").averageDamage, 6.5, "the Two-Weapon Fighting style keeps the modifier");
+  const mainHand = twin.candidates.find((candidate) => candidate.name === "Shortsword");
+  const withOffHand = withDnd5eBonusActions([{ steps: [mainHand], score: mainHand.score }], twin.candidates.filter((candidate) => candidate.dnd5e?.offHand));
+  assert.deepEqual(withOffHand[0].steps.map((step) => step.id), [mainHand.id, "dnd5e-offhand-ssB"], "the other blade attacks as the bonus action");
+  const boltOnly = withDnd5eBonusActions([{ steps: [{ id: "fb", name: "Fire Bolt", actionCost: 1, score: 50 }], score: 50 }], [offHand]);
+  assert.equal(boltOnly[0].steps.length, 1, "no off-hand attack without a light weapon Attack");
+  assert.equal(withDnd5eBonusActions([{ steps: [], score: 0 }], [offHand], { lightAttackTaken: true })[0].steps.length, 1, "an Attack already made this turn opens it");
+  assert.equal(offHandAllowed(twin.candidates.find((candidate) => candidate.id === "dnd5e-offhand-ssA"), [mainHand]), false, "not the same blade again");
+  const lightSwing = { cost: 1, weaponAttack: true, light: true };
+  assert.deepEqual([dnd5eSpent([lightSwing, lightSwing]).normal, dnd5eSpent([lightSwing, lightSwing]).bonus], [1, 1], "the off-hand card is the bonus action");
+  assert.deepEqual([dnd5eSpent([lightSwing, lightSwing, lightSwing], { attacksPerAction: 2 }).normal, dnd5eSpent([lightSwing, lightSwing, lightSwing], { attacksPerAction: 2 }).bonus], [1, 1], "after Extra Attack's two swings");
+  assert.equal(dnd5eSpent([lightSwing, { cost: 1, weaponAttack: true }]).normal, 2, "a heavy weapon's attack isn't an off-hand one");
+  assert.equal(dnd5eSpent([lightSwing, { actionSurge: true, cost: 0 }, lightSwing]).normal, 2, "with a surged action left, it's that action");
+  const flagCalls = [];
+  const flagged = (mode) => ({ type: "weapon", flags: { dnd5e: { last: { atk: { attackMode: mode } } } }, setFlag: async (...args) => flagCalls.push(["set", ...args]), unsetFlag: async (...args) => flagCalls.push(["unset", ...args]) });
+  await prepareAttackMode(flagged(null), { id: "atk", type: "attack" }, { offHand: true });
+  await prepareAttackMode(flagged("offhand"), { id: "atk", type: "attack" }, { offHand: false });
+  await prepareAttackMode(flagged("oneHanded"), { id: "atk", type: "attack" }, { offHand: false });
+  assert.deepEqual(flagCalls, [["set", "dnd5e", "last.atk.attackMode", "offhand"], ["unset", "dnd5e", "last.atk.attackMode"]], "dnd5e rolls the off-hand attack without the modifier, and the next main-hand attack normally");
+
+  // --- Opportunity attacks along the path -------------------------------------------------------------------
+  const guard = { id: "guard", name: "Guard", x: 50 };
+  const guardContext = { profile: { defenses: { ac: 15 } }, enemies: [guard] };
+  const along = (origin, destination, extra = {}) => opportunityProvokers(guardContext, origin, destination, { distance: flat, threat, spacing: 10, ...extra }).map((entry) => entry.name);
+  assert.deepEqual(along({ x: 0 }, { x: 120 }), ["Guard"], "running past a guard provokes it");
+  assert.deepEqual(along({ x: 0 }, { x: 40 }), [], "stopping short of its reach doesn't");
+  assert.deepEqual(along({ x: 0 }, { x: 50 }), [], "ending in its reach doesn't");
+  assert.deepEqual(along({ x: 0, y: 0 }, { x: 0, y: 100 }, { waypoints: [{ x: 50, y: 50 }] }), ["Guard"], "the step's waypoints are followed");
+  assert.equal(movePathPoints({ x: 0, y: 0 }, { x: 30, y: 0 }, [], 10).length, 4, "one point per square");
 
   // --- Naming ----------------------------------------------------------------------------------------------
   assert.equal(moduleTitle(), "Combater", "a 5e world calls it Combater");

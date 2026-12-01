@@ -8,8 +8,9 @@ import { movementActionsSpent } from "./token-refresh.js";
 import { canvasMovementEntries, recordedMovementIds } from "./canvas-movement.js";
 import { canvasMovementFeet, dnd5eSpent } from "../systems/dnd5e/tracker.js";
 import { extraAttackCount } from "../systems/dnd5e/multiattack.js";
+import { dnd5eWithExtraActions } from "../systems/dnd5e/economy.js";
 import { isDnd5e } from "../system.js";
-import { readActorSpeed, readConditions } from "../readers/actor-profile.js";
+import { preferredActorMovement, readConditions } from "../readers/actor-profile.js";
 
 const executionScopes = new Map();
 let conditionQueue = Promise.resolve();
@@ -44,7 +45,7 @@ function quickenedAllowance(actor) {
 
 function conditionProfile(actor) {
   // D&D 5e: status conditions plus the speed the turn's movement budget starts from.
-  if (isDnd5e()) return { conditions: readConditions(actor), speed: readActorSpeed(actor) };
+  if (isDnd5e()) return { conditions: readConditions(actor), speed: preferredActorMovement(actor).speed };
   const conditions = activeConditions(actor);
   const value = (slug) => Math.max(0, ...conditions.filter((item) => (item.slug ?? item.system?.slug) === slug)
     .map((item) => Number(item.value ?? item.system?.value?.value) || 1));
@@ -168,10 +169,12 @@ export function trackedActionContext(context, { combat = globalThis.game?.combat
       attacksPerAction: extraAttackCount(actorDocument(context)),
       adjustments: { normal: receipts.normalAdjustment, bonus: receipts.bonusAdjustment, reaction: receipts.reactionAdjustment },
     });
+    // Action Surge taken this turn: one more action in the turn's pool.
+    const pool = dnd5eWithExtraActions(snapshot.pool, spent.extraActions);
     const tracked = {
-      ...context, turnActionPool: snapshot.pool, quickenedAllowed: [],
+      ...context, turnActionPool: pool, quickenedAllowed: [],
       actionsSpent: { ...spent, movement: 0, quickened: 0 },
-      actionTracker: { turnKey: snapshot.key, executionIds, quickenedExecutionIds: [], entries, pool: snapshot.pool, nextTurnPool: snapshot.pool, quickenedAllowed: [], quickenedPending: false },
+      actionTracker: { turnKey: snapshot.key, executionIds, quickenedExecutionIds: [], entries, pool, nextTurnPool: snapshot.pool, quickenedAllowed: [], quickenedPending: false },
     };
     tracked.actionTracker.budget = actionBudget(tracked);
     return tracked;
@@ -286,6 +289,9 @@ async function persistTrackedExecution(context, step, result) {
   const entry = {
     cost, slug: action.source === "strike" ? "strike" : action.slug, label: action.name ?? "",
     ...(action.activityProfile?.dash ? { dash: true } : {}),
+    // D&D 5e two-weapon fighting: a light weapon's Attack opens the off-hand attack.
+    ...(action.dnd5e?.lightMelee ? { light: true } : {}),
+    ...(action.dnd5e?.offHand ? { offHand: true } : {}),
     movement: Boolean(action.requiresDestination && !action.teleport),
     canvasExcluded: Boolean(context.actionTracker),
     messageIds: (result.patch?.execution?.revert?.ops ?? []).filter((op) => op.kind === "chat").map((op) => op.messageId),

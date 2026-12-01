@@ -104,11 +104,19 @@ export function isMultiattackItem(item) {
   return item?.type === "feat" && /^multiattack\b/i.test(String(item?.name ?? ""));
 }
 
+// Action Surge (Fighter): one more action this turn. Its activation is "special" (or none), so it
+// is recognized by identifier or name.
+export function isActionSurgeItem(item) {
+  const identifier = String(item?.system?.identifier ?? "").toLowerCase();
+  return identifier === "action-surge" || /^action surge\b/i.test(String(item?.name ?? ""));
+}
+
 // Extra Attack (PCs): attacks per Attack action, including the first.
 export function extraAttackCount(actor) {
   const names = collectionValues(actor?.items).map((item) => String(item?.name ?? ""));
-  if (names.some((name) => /^extra attack \(3\)/i.test(name))) return 4;
-  if (names.some((name) => /^extra attack \(2\)/i.test(name))) return 3;
+  // 2014 "Extra Attack (2)/(3)"; 2024 "Two/Three Extra Attacks".
+  if (names.some((name) => /^extra attack \(3\)/i.test(name) || /^three extra attacks\b/i.test(name))) return 4;
+  if (names.some((name) => /^extra attack \(2\)/i.test(name) || /^two extra attacks\b/i.test(name))) return 3;
   if (names.some((name) => /^extra attack\b/i.test(name))) return 2;
   return 1;
 }

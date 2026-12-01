@@ -101,6 +101,18 @@ function movementActionAvailable(action) {
 // to offer a per-Stride movement-type picker and to size reachable range by the chosen speed.
 export function actorMovementOptions(actor) {
   const realActor = actor?.document ?? actor;
+  // D&D 5e keeps every speed flat on system.attributes.movement: { walk, fly, swim, climb, burrow }.
+  const dnd5eMovement = isDnd5e() ? realActor?.system?.attributes?.movement : null;
+  if (dnd5eMovement && typeof dnd5eMovement === "object") {
+    const options = [];
+    for (const action of ["walk", "fly", "swim", "climb", "burrow"]) {
+      const value = numericValue(dnd5eMovement[action] ?? dnd5eMovement.speeds?.[action], action === "walk" ? 30 : 0) ?? 0;
+      if (action !== "walk" && !(value > 0)) continue;
+      if (!movementActionAvailable(action)) continue;
+      options.push({ action, speed: value });
+    }
+    return options;
+  }
   const speeds = {
     ...(realActor?.system?.movement?.speeds ?? {}),
     ...(realActor?.movement?.speeds ?? {}),
@@ -145,8 +157,10 @@ export function actorMovementOptions(actor) {
 // depend on terrain the planner may not know about, so keep those available in the movement picker
 // without selecting them automatically. Ties prefer walking to avoid needless mode changes.
 export function preferredActorMovement(actor) {
-  const options = actorMovementOptions(actor)
-    .filter((option) => ["walk", "fly"].includes(option.action) && option.speed > 0);
+  const all = actorMovementOptions(actor);
+  const usual = all.filter((option) => ["walk", "fly"].includes(option.action) && option.speed > 0);
+  // A creature that can neither walk nor fly (a shark: swim only) moves the only way it can.
+  const options = usual.length ? usual : all.filter((option) => option.speed > 0);
   return options.reduce((best, option) => {
     if (!best || option.speed > best.speed) return option;
     if (option.speed === best.speed && option.action === "walk") return option;

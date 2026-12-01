@@ -13,6 +13,7 @@
 import { collectionValues } from "../../foundry-data.js";
 import { contextAllies, contextEnemies } from "../../engine/target-pool.js";
 import { t } from "../../i18n.js";
+import { dnd5eConcentration } from "./economy.js";
 
 function numeric(value, fallback = null) {
   const number = Number(value);
@@ -232,7 +233,7 @@ const SIGNATURES = [
     name: /^(hunter's mark|hex)$/i,
     first: true,
     delta: (context, actor) => {
-      if (context?.dnd5e?.concentrating || activeEffectNamed(actor, /\b(hunter's mark|hex)\b/i) || usedThisCombat(context, actor, /^(hunter's mark|hex)$/i)) return { delta: -60, reason: t("Dnd5e.TacticMarkActive", "Already concentrating.") };
+      if (dnd5eConcentration(actor).active || activeEffectNamed(actor, /\b(hunter's mark|hex)\b/i) || usedThisCombat(context, actor, /^(hunter's mark|hex)$/i)) return { delta: -60, reason: t("Dnd5e.TacticMarkActive", "Already concentrating.") };
       if (!enemyWithin(context, 90)) return { delta: 0 };
       return { delta: 45, reason: t("Dnd5e.TacticMark", "Mark a target: extra damage on every hit while it lasts.") };
     },

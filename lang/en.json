@@ -2190,7 +2190,16 @@
       "StudyNoRoll": "The check wasn't rolled.",
       "StudyFailed": "{actor} studies {target}: {total} vs DC {dc}, nothing useful.",
       "StudyGreat": "{actor} studies {target}: {total} vs DC {dc}, beats it by 5 or more. GM: reveal what they learn in Intel (identity, defenses and more).",
-      "StudySucceeded": "{actor} studies {target}: {total} vs DC {dc}, success. GM: reveal what they learn in Intel."
+      "StudySucceeded": "{actor} studies {target}: {total} vs DC {dc}, success. GM: reveal what they learn in Intel.",
+      "AlreadyConcentrating": "Already concentrating on {name}.",
+      "EndsConcentrationOn": "Ends your concentration on {name}.",
+      "Dying": "At 0 hit points: make a death saving throw instead.",
+      "SurgeUsed": "Already used Action Surge this turn.",
+      "SurgeReason": "Take one more action this turn.",
+      "SurgeFor": "Action Surge for one more action: {name}.",
+      "DisadvantageAdjacent": "Disadvantage: {name} is within 5 feet.",
+      "DisadvantageLongRange": "Disadvantage: {name} is past normal range.",
+      "OffHandName": "Off-hand: {name}"
     }
   }
 }

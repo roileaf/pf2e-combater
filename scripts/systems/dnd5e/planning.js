@@ -1,8 +1,9 @@
 // D&D 5e turn planning on top of the shared planner. The shared search plans the action and free
 // movement (numeric costs). Two 5e passes follow:
-// - opportunity attacks: a Move that leaves an enemy's reach provokes it (unless the creature
+// - opportunity attacks: a Move that leaves an enemy's reach (anywhere along its path) provokes it (unless the creature
 //   Disengaged first). The plan pays the expected damage, the step says who provokes, and a bonus
 //   action Disengage (Cunning Action, Nimble Escape) is slotted in front when one is available.
+// - Action Surge: a plan that spends its action can surge for one more, when that one is worth the use.
 // - the bonus action: the best useful one is added to each plan (it can't trade against the action).
 
 import { canAttackTarget, contextEnemies } from "../../engine/target-pool.js";
@@ -58,19 +59,46 @@ function canReact(enemy) {
   return !INCAPACITATING.some((slug) => slugs.includes(slug));
 }
 
-// Enemies whose reach the move from `origin` to `destination` leaves.
+// The squares a move passes through: its waypoints (when the step has them) joined by straight
+// runs, one point per grid square.
+export function movePathPoints(origin, destination, waypoints = [], spacing = Number(globalThis.canvas?.grid?.size) || 100) {
+  if (!origin || !destination) return [];
+  const corners = [origin, ...(waypoints ?? []).filter((point) => Number.isFinite(point?.x) && Number.isFinite(point?.y)), destination];
+  const points = [origin];
+  const axis = (point, key) => Number(point?.[key]) || 0;
+  for (let index = 1; index < corners.length; index += 1) {
+    const from = corners[index - 1];
+    const to = corners[index];
+    const dx = axis(to, "x") - axis(from, "x");
+    const dy = axis(to, "y") - axis(from, "y");
+    const runs = Math.max(1, Math.ceil(Math.hypot(dx, dy) / Math.max(1, spacing)));
+    for (let run = 1; run < runs; run += 1) points.push({ x: axis(from, "x") + (dx * run) / runs, y: axis(from, "y") + (dy * run) / runs });
+    points.push(to);
+  }
+  return points;
+}
+
+// Enemies whose reach the move from `origin` to `destination` leaves, anywhere along the way: walking
+// past a guard (into its reach and out again) provokes it as surely as stepping away from it.
 export function opportunityProvokers(context, origin, destination, {
   enemies = contextEnemies(context),
   distance = (center, enemy) => distanceFromCenterToTarget(context, center, enemy),
   threat = enemyThreat,
+  waypoints = [],
+  spacing,
 } = {}) {
   if (!origin || !destination) return [];
   const ac = Number(context?.profile?.defenses?.ac) || 12;
+  const path = movePathPoints(origin, destination, waypoints, spacing);
   return enemies.filter(canReact).flatMap((enemy) => {
     const { reach, expected } = threat(enemy, ac);
-    const before = distance(origin, enemy);
-    const after = distance(destination, enemy);
-    return before <= reach && after > reach ? [{ id: enemy.id, name: enemy.name, expected }] : [];
+    let inside = false;
+    for (const point of path) {
+      const near = distance(point, enemy) <= reach;
+      if (inside && !near) return [{ id: enemy.id, name: enemy.name, expected }];
+      inside = near;
+    }
+    return [];
   });
 }
 
@@ -81,7 +109,7 @@ function bonusDisengage(candidates) {
 // Prices each plan's moves for the opportunity attacks they provoke.
 export function withDnd5eOpportunityAttacks(plans, context, candidates, {
   bonusActions = 1,
-  provokers = (origin, destination) => opportunityProvokers(context, origin, destination),
+  provokers = (origin, destination, step) => opportunityProvokers(context, origin, destination, { waypoints: step?.movementPlan?.waypoints ?? [] }),
 } = {}) {
   const start = centerPoint(context?.token);
   const disengageBonus = bonusActions > 0 ? bonusDisengage(candidates) : null;
@@ -94,7 +122,7 @@ export function withDnd5eOpportunityAttacks(plans, context, candidates, {
       if (isDisengageStep(step)) disengaged = true;
       if (!isMoveStep(step) || !step?.destination) return step;
       const destination = step.destination;
-      const provoking = disengaged ? [] : provokers(origin, destination);
+      const provoking = disengaged ? [] : provokers(origin, destination, step);
       origin = destination;
       if (!provoking.length) return step;
       if (firstProvoking < 0) firstProvoking = index;
@@ -119,6 +147,53 @@ export function withDnd5eOpportunityAttacks(plans, context, candidates, {
   });
 }
 
+// --- Action Surge ---------------------------------------------------------------------------------
+
+// What spending Action Surge's use (once per short rest) costs a plan, in score points.
+export const ACTION_SURGE_COST = 40;
+
+export function isActionSurgeStep(step) {
+  return Boolean(step?.dnd5e?.actionSurge ?? step?.action?.dnd5e?.actionSurge);
+}
+
+function actionCount(steps) {
+  return steps.reduce((sum, step) => {
+    const cost = Number(step?.actionCost);
+    return sum + (Number.isFinite(cost) && cost > 0 ? cost : 0);
+  }, 0);
+}
+
+// A plan that already spends its actions can Action Surge for one more: the best action that works
+// from where the creature stands (an attack can be repeated). Added only when that action is worth
+// more than the use. The shared search never plans the surge itself.
+export function withDnd5eActionSurge(plans, candidates, { normalActions = 1 } = {}) {
+  const surge = (candidates ?? []).find((candidate) => isActionSurgeStep(candidate) && candidate.available !== false) ?? null;
+  const extra = surge ? (candidates ?? [])
+    .filter((candidate) => Number(candidate?.actionCost) === 1 && candidate?.available !== false && !candidate?.needsApproach
+      && Number(candidate?.score) > 0 && !isMoveStep(candidate))
+    .toSorted((left, right) => Number(right.score) - Number(left.score))[0] ?? null : null;
+  return plans.map((plan) => {
+    const removed = (plan.steps ?? []).filter(isActionSurgeStep);
+    const steps = (plan.steps ?? []).filter((step) => !isActionSurgeStep(step));
+    const base = Number(plan.score ?? 0) - removed.reduce((sum, step) => sum + (Number(step.score) || 0), 0);
+    const cleaned = removed.length ? { ...plan, steps, score: base } : plan;
+    if (!surge || !extra || actionCount(steps) < normalActions) return cleaned;
+    const gain = Number(extra.score) - ACTION_SURGE_COST;
+    if (gain <= 0) return cleaned;
+    const reason = t("Dnd5e.SurgeFor", "Action Surge for one more action: {name}.", { name: extra.name });
+    // Right after the last action, before any move or bonus action that follows it.
+    const lastAction = steps.findLastIndex((step) => Number(step?.actionCost) > 0);
+    const at = lastAction + 1;
+    return {
+      ...plan,
+      steps: [...steps.slice(0, at), { ...surge, reason, reasons: [reason] }, { ...extra }, ...steps.slice(at)],
+      score: base + gain,
+      actionSurge: true,
+      summary: [plan.summary, surge.name, extra.name].filter(Boolean).join(", "),
+    };
+  });
+}
+
 // --- Bonus action ---------------------------------------------------------------------------------
 
 export function bestBonusActions(candidates, count = 1) {
@@ -128,7 +203,27 @@ export function bestBonusActions(candidates, count = 1) {
     .slice(0, Math.max(0, count));
 }
 
-export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, reservedSteps = [] } = {}) {
+// A spell cast with a spell slot (level 1+).
+function leveledSpell(step) {
+  const level = Number(step?.dnd5e?.spellLevel ?? step?.action?.dnd5e?.spellLevel);
+  return Number.isFinite(level) && level > 0;
+}
+
+// An off-hand attack needs an Attack action with a light melee weapon this turn, made with a
+// different light weapon (or the other of a pair).
+function lightAttackItems(steps) {
+  return steps.filter((step) => (step?.dnd5e ?? step?.action?.dnd5e)?.lightMelee)
+    .map((step) => step?.item?.id ?? step?.action?.item?.id ?? null);
+}
+
+export function offHandAllowed(candidate, steps, { lightAttackTaken = false } = {}) {
+  if (!candidate?.dnd5e?.offHand) return true;
+  const attacks = lightAttackItems(steps ?? []);
+  if (!attacks.length) return lightAttackTaken;
+  return candidate.dnd5e.offHandStack || attacks.some((itemId) => itemId !== candidate.dnd5e.offHandOf);
+}
+
+export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, reservedSteps = [], lightAttackTaken = false } = {}) {
   const reservedBonus = reservedSteps.filter((step) => isBonusCost(step?.actionCost ?? step?.action?.actionCost)).length;
   const open = Math.max(0, bonusActions - reservedBonus);
   if (!open) return plans;
@@ -138,7 +233,12 @@ export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, res
     const left = Math.max(0, open - spent);
     if (!left) return plan;
     const used = new Set((plan.steps ?? []).map(key));
-    const added = bestBonusActions(candidates.filter((candidate) => !used.has(key(candidate))), left);
+    // One leveled spell a turn: a slot spell as the action rules out a slot spell as the bonus
+    // action (2014: only a cantrip goes with a bonus action spell; 2024: one spell slot per turn).
+    const slotSpellPlanned = [...(plan.steps ?? []), ...reservedSteps].some(leveledSpell);
+    const added = bestBonusActions(candidates.filter((candidate) => !used.has(key(candidate))
+      && !(slotSpellPlanned && leveledSpell(candidate))
+      && offHandAllowed(candidate, [...(plan.steps ?? []), ...reservedSteps], { lightAttackTaken })), left);
     if (!added.length) return plan;
     const gained = added.reduce((sum, candidate) => sum + Number(candidate.score), 0);
     return {
@@ -152,8 +252,12 @@ export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, res
 }
 
 // Both passes, best plan first.
-export function withDnd5eTurnPasses(plans, context, candidates, { bonusActions = 1, reservedSteps = [], provokers } = {}) {
+export function withDnd5eTurnPasses(plans, context, candidates, { bonusActions = 1, normalActions = 1, reservedSteps = [], provokers } = {}) {
   const priced = withDnd5eOpportunityAttacks(plans, context, candidates, { bonusActions, ...(provokers ? { provokers } : {}) });
-  return withDnd5eBonusActions(priced, candidates, { bonusActions, reservedSteps })
+  const reservedActions = actionCount(reservedSteps);
+  const surged = withDnd5eActionSurge(priced, candidates, { normalActions: Math.max(0, normalActions - reservedActions) });
+  // An Attack with a light weapon already made this turn (from the sheet, or a step that ran).
+  const lightAttackTaken = (context?.actionTracker?.entries ?? []).some((entry) => entry?.light && !entry?.offHand);
+  return withDnd5eBonusActions(surged, candidates, { bonusActions, reservedSteps, lightAttackTaken })
     .toSorted((left, right) => Number(right.score ?? 0) - Number(left.score ?? 0));
 }

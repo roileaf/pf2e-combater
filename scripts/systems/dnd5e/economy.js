@@ -38,9 +38,16 @@ function slugs(profile) {
   return new Set(Array.isArray(list) ? list.map((slug) => String(slug).toLowerCase()) : []);
 }
 
+// At 0 HP: a character is dying (death saves only), whether or not dnd5e applied Unconscious
+// (its "autoApplyDowned" setting may leave that to the table).
+export function isDying(profile) {
+  const percent = Number(profile?.hp?.percent);
+  return Number.isFinite(percent) && percent <= 0;
+}
+
 export function isIncapacitated(profile) {
   const active = slugs(profile);
-  return [...INCAPACITATING].some((slug) => active.has(slug));
+  return isDying(profile) || [...INCAPACITATING].some((slug) => active.has(slug));
 }
 
 export function isImmobilized(profile) {
@@ -88,6 +95,13 @@ export function dnd5eTurnPool(profile = {}, { extraActions = 0 } = {}) {
   };
 }
 
+// The turn's pool once Action Surge (or another extra action) has been taken.
+export function dnd5eWithExtraActions(pool, extraActions = 0) {
+  const extra = Math.max(0, Number(extraActions) || 0);
+  if (!extra || pool?.economy !== "dnd5e" || !(pool.normalActions > 0 || pool.bonusActions > 0)) return pool;
+  return { ...pool, normalActions: pool.normalActions + extra, totalActions: pool.totalActions + extra, extraActions: extra };
+}
+
 // What is left after the spends recorded so far this turn.
 export function dnd5eBudget(pool, spent = {}) {
   const normalSpent = Math.max(0, Number(spent.normal ?? spent.total) || 0);
@@ -106,5 +120,18 @@ export function dnd5eBudget(pool, spent = {}) {
     movementFeet: Math.max(0, (pool.movementFeet ?? 0) * (1 + dashes) - feetSpent),
     totalActions: normalActions,
     spent: normalSpent,
+  };
+}
+
+// What the creature is concentrating on, from dnd5e's own record (concentration effects, each
+// linked to its item). { active, itemIds, names }.
+export function dnd5eConcentration(actor) {
+  const items = [...(actor?.concentration?.items ?? [])];
+  const effects = [...(actor?.concentration?.effects ?? [])];
+  const status = Boolean(actor?.statuses?.has?.("concentrating"));
+  return {
+    active: items.length > 0 || effects.length > 0 || status,
+    itemIds: new Set(items.map((item) => item?.id).filter(Boolean)),
+    names: items.map((item) => item?.name).filter(Boolean),
   };
 }

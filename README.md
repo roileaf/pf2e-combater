@@ -55,12 +55,12 @@ What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 
 Early support, in the same module. In a 5e world the panel calls itself **Combater**. What's different from PF2e:
 
-- **Tracker:** one action, one bonus action, one reaction and movement in feet per turn. Dash adds your speed again. It counts chat cards, steps Combater runs and token moves, including uses straight from the sheet.
+- **Tracker:** one action, one bonus action, one reaction and movement in feet per turn, using the creature's best speed (a Giant Eagle flies 80 feet, a shark swims). Dash adds your speed again and Action Surge adds an action. It counts chat cards, steps Combater runs and token moves, including uses straight from the sheet.
 - **Planner:** reads weapons, spells, features and magic consumables from their activities.
-  - **Economy:** it plans the action and free movement, then adds a bonus action when one is worth it.
-  - **Attacks:** Extra Attack and Multiattack make all their attacks. Opportunity attacks are priced into moves, with a bonus-action Disengage when it pays off.
+  - **Economy:** it plans the action and free movement, then adds a bonus action when one is worth it. A Fighter's Action Surge is added, with the extra action it buys, when that action is worth the use.
+  - **Attacks:** Extra Attack and Multiattack make all their attacks. With two light weapons, the off-hand attack is offered as the bonus action (rolled without the ability modifier unless you have the Two-Weapon Fighting style). Ranged attacks reach out to long range and are priced at disadvantage past normal range or with an enemy within 5 feet. Resistances and immunities to nonmagical damage are bypassed by magic, silvered or adamantine weapons as the creature's sheet says. Opportunity attacks are priced into moves, including a move that passes through an enemy's reach, with a bonus-action Disengage when it pays off.
   - **Other features:** recharge abilities, legendary actions (with a suggestion at the end of each turn) and area spells are all planned.
-  - **Running steps:** each step runs through the system's own activity use, so slots, uses, templates and cards behave as from the sheet, and undo restores them.
+  - **Running steps:** each step runs through the system's own activity use, so slots, uses, templates and cards behave as from the sheet. Undo restores what the use spent: slots, uses, Ki/Focus and Channel Divinity, hit dice, a last potion that was used up, and the concentration a spell started (or ended).
 - **Reactions:** a "Hold your reaction" card suggests the reaction worth keeping. When an attack, damage or a spell lands in chat it turns into "Reaction now", e.g. "Shield turns Orc's hit into a miss."
 - **Tactics:** roles and temperaments are read from the sheet: class for characters; CR, attacks and traits for monsters. Rage, Hunter's Mark and Hex are timed sensibly.
 - **Flanking:** an optional world setting, off by default, with Advantage or +2. It prices attacks, plans moves into flanking squares, and applies to the roll itself.

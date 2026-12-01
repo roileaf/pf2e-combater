@@ -9,6 +9,7 @@ import { draftStepIsUsable } from "./projection.js";
 import { t } from "../../../i18n.js";
 import { isDnd5e } from "../../../system.js";
 import { legendaryPointsLeft } from "../../../systems/dnd5e/economy.js";
+import { isActionSurgeStep } from "../../../systems/dnd5e/planning.js";
 import { contextActorDocument } from "../../actor-context.js";
 import { actionExclusionKey, readActionExclusions } from "../../../state/action-exclusions.js";
 import { actionBuilderKey, actionName, resolveBuilderAction, scoreValue } from "./shared.js";
@@ -592,11 +593,14 @@ export function buildActionBuilderModel({
   const quickenedActions = Math.max(budget.quickenedActions ?? 0, anticipatedQuickened);
   const quickenedUsed = Math.min(quickenedActions, usage.quickenedEligibleCost);
   const normalUsed = usage.normal - quickenedUsed;
-  const normalRemaining = Math.max(0, budget.normalActions - normalUsed);
+  // D&D 5e: an Action Surge in the draft that hasn't run yet already counts its extra action (once it
+  // runs, the tracked pool carries it).
+  const anticipatedSurge = isDnd5e() && !budget.extraActions && resolvedDraftSteps.some((step) => isActionSurgeStep(step) && !stepAlreadySpent(context, step)) ? 1 : 0;
+  const normalRemaining = Math.max(0, budget.normalActions + anticipatedSurge - normalUsed);
   const quickenedRemaining = Math.max(0, quickenedActions - quickenedUsed);
   const remainingNormalActions = normalRemaining;
   const remainingQuickenedActions = quickenedRemaining;
-  const remainingTotalActions = Math.max(0, budget.normalActions + quickenedActions - usage.normal);
+  const remainingTotalActions = Math.max(0, budget.normalActions + anticipatedSurge + quickenedActions - usage.normal);
   const remainingActions = remainingNormalActions;
   const reactionPlanned = usage.reaction > 0;
   const bonusPlanned = usage.bonus >= Math.max(0, Number(budget.bonusActions ?? 1));
