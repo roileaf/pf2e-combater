@@ -10,6 +10,7 @@ import { contextActorDocument } from "../../engine/actor-context.js";
 import { collectionValues } from "../../foundry-data.js";
 import { t } from "../../i18n.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, REACTION_COST } from "./economy.js";
+import { extraAttackCount, isMultiattackItem, multiattackSequence } from "./multiattack.js";
 
 export const DND5E_SOURCE = "dnd5e-activity";
 export const DND5E_GENERIC_SOURCE = "dnd5e-generic";
@@ -216,20 +217,26 @@ function inRange(entry, range) {
   return distance <= Math.max(range, MELEE_REACH);
 }
 
+// Each attack the step makes: Extra Attack repeats the weapon, a Multiattack lists its own.
+function attackProfileOf(candidate) {
+  const profile = candidate.dnd5e?.attackProfile;
+  if (Array.isArray(profile) && profile.length) return profile;
+  return Array.from({ length: candidate.dnd5e?.attacksPerAction ?? 1 }, () => ({ bonus: candidate.dnd5e.attackBonus, average: candidate.averageDamage }));
+}
+
 function scoreAttack(candidate, enemies) {
-  const bonus = candidate.dnd5e.attackBonus;
-  const average = candidate.averageDamage;
-  const attacks = candidate.dnd5e.attacksPerAction ?? 1;
+  const attacks = attackProfileOf(candidate);
   let best = null;
   for (const enemy of enemies) {
-    const chance = hitChance(bonus, targetAc(enemy));
+    const ac = targetAc(enemy);
     // A critical (5%) doubles the dice; approximate as +half the average on a nat 20.
-    const expected = attacks * average * (chance + 0.05 * 0.5);
+    const expected = attacks.reduce((sum, attack) => sum + attack.average * (hitChance(attack.bonus, ac) + 0.05 * 0.5), 0);
+    const chance = hitChance(attacks[0].bonus, ac);
     const hp = targetHp(enemy);
     const kill = hp !== null && hp > 0 && expected >= hp ? 15 : 0;
     const finisher = (1 - hpPercent(enemy)) * 10;
     const score = expected * POINTS_PER_HP + kill + finisher;
-    if (!best || score > best.score) best = { enemy, score, chance, expected };
+    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length };
   }
   return best;
 }
@@ -315,7 +322,11 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false 
       if (!best) return { ...candidate, score: BLOCKED_SCORE, reason: t("Dnd5e.NoEnemy", "No enemy to target.") };
       score = best.score;
       target = targetReference(best.enemy, "enemy");
-      if (candidate.activityType === "attack") {
+      if (candidate.activityType === "attack" && best.attacks > 1) {
+        reasons.push(t("Dnd5e.AttacksReason", "{count} attacks at {chance}% to hit {name}, about {damage} damage.", {
+          count: best.attacks, chance: Math.round(best.chance * 100), name: best.enemy.name, damage: Math.round(best.expected),
+        }));
+      } else if (candidate.activityType === "attack") {
         reasons.push(t("Dnd5e.AttackReason", "{chance}% to hit {name}, about {damage} damage.", {
           chance: Math.round(best.chance * 100), name: best.enemy.name, damage: Math.round(best.expected),
         }));
@@ -377,14 +388,6 @@ function isCombatItem(item) {
   return false;
 }
 
-function extraAttackCount(actor) {
-  const items = collectionValues(actor?.items);
-  if (items.some((item) => /^extra attack \(3\)/i.test(item.name ?? ""))) return 4;
-  if (items.some((item) => /^extra attack \(2\)/i.test(item.name ?? ""))) return 3;
-  if (items.some((item) => /^extra attack\b/i.test(item.name ?? ""))) return 2;
-  return 1;
-}
-
 function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
   const actionCost = activationCost(activity?.activation?.type);
   if (actionCost === null) return null;
@@ -431,6 +434,13 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
     dnd5e: {
       attackBonus: activity.type === "attack" ? attackBonus(activity) : null,
       attacksPerAction: isWeaponAttack ? attacksPerAction : 1,
+      attackProfile: activity.type === "attack"
+        ? Array.from({ length: isWeaponAttack ? attacksPerAction : 1 }, () => ({ bonus: attackBonus(activity), average }))
+        : null,
+      // Execution makes this many attacks with the weapon (Extra Attack).
+      sequence: isWeaponAttack && attacksPerAction > 1
+        ? Array.from({ length: attacksPerAction }, () => ({ itemId: item.id, activityId: activity.id, name: item.name }))
+        : null,
       saveDc: saveDc(activity),
       saveAbilities: saveAbilities(activity),
       spellLevel,
@@ -525,8 +535,9 @@ function scoreGeneric(context, candidate) {
   const adjacent = enemies.filter((entry) => numeric(entry?.distance, Infinity) <= MELEE_REACH);
   switch (candidate.id) {
     case "dnd5e-move":
-      // Moving costs no action in 5e: only a token cost, so a Move that sets up a better attack wins.
-      return { ...candidate, score: -1, reason: t("Dnd5e.MoveReason", "Move up to your speed.") };
+      // Moving costs no action in 5e. Not negative: the planner ranks any plan with a negative step
+      // below every clean plan, which would bury "Move, then Multiattack" under a weak ranged shot.
+      return { ...candidate, score: 0, reason: t("Dnd5e.MoveReason", "Move up to your speed.") };
     case "dnd5e-dash":
       return { ...candidate, score: -8, reason: t("Dnd5e.DashReason", "Double your movement this turn.") };
     case "dnd5e-dodge": {
@@ -542,6 +553,64 @@ function scoreGeneric(context, candidate) {
   }
 }
 
+// A monster's Multiattack as one Attack action that makes each attack it lists.
+function multiattackCandidate(actor, item) {
+  const sequence = multiattackSequence(actor, item);
+  if (sequence.length < 2) return null;
+  const activity = collectionValues(item.system?.activities)[0] ?? null;
+  const actionCost = activationCost(activity?.activation?.type ?? "action") ?? 1;
+  const ranges = sequence.map((entry) => activityRange(entry.item, entry.activity));
+  // Every attack must reach the target: the shortest range is the step's range.
+  const range = Math.min(...ranges);
+  const counts = new Map();
+  for (const entry of sequence) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+  const label = [...counts.entries()].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name)).join(", ");
+  const profile = sequence.map((entry) => ({ bonus: attackBonus(entry.activity), average: averageActivityAmount(entry.activity) }));
+  const average = profile.reduce((sum, attack) => sum + attack.average, 0);
+  const ready = sequence.every((entry) => weaponReady(entry.item));
+  return {
+    id: `dnd5e-multiattack-${item.id}`,
+    name: t("Dnd5e.MultiattackName", "{name} ({attacks})", { name: item.name, attacks: label }),
+    slug: "multiattack",
+    img: item.img,
+    actionCost,
+    actionType: "action",
+    source: DND5E_SOURCE,
+    confidence: "medium",
+    executable: "dnd5e-activity",
+    detected: true,
+    available: ready,
+    unavailableReason: ready ? "" : t("Dnd5e.NotEquipped", "Not equipped."),
+    item,
+    activityId: activity?.id ?? null,
+    activityType: "attack",
+    role: "damage",
+    category: "strike",
+    traits: [],
+    attackTrait: true,
+    isRanged: sequence.every((entry) => entry.ranged),
+    range: { max: range, increment: range },
+    maxRange: range,
+    averageDamage: average,
+    damageProfile: { average },
+    targetingProfile: { enemy: true, ally: false, self: false, area: false, maxRange: range, targetCount: 1 },
+    activityProfile: { mapAttacks: 0, countedStrikes: sequence.length },
+    setupFor: [],
+    reasons: [],
+    dnd5e: {
+      attackBonus: profile[0].bonus,
+      attacksPerAction: sequence.length,
+      attackProfile: profile,
+      sequence: sequence.map((entry) => ({ itemId: entry.item.id, activityId: entry.activity.id, name: entry.name })),
+      saveDc: null,
+      saveAbilities: [],
+      spellLevel: null,
+      concentration: false,
+      limitedUses: false,
+    },
+  };
+}
+
 // Any 5e candidate on any (possibly projected) board: the planner's re-scoring entry point.
 export function scoreDnd5eAction(context, action) {
   if (action?.source === DND5E_GENERIC_SOURCE) return scoreGeneric(context, action);
@@ -554,6 +623,12 @@ export function readDnd5eActions(context) {
   if (!actor) return [];
   const attacksPerAction = extraAttackCount(actor);
   const fromItems = collectionValues(actor.items).flatMap((item) => {
+    // A Multiattack the text resolves becomes one attack step; one it can't read stays a plain
+    // feature the player can still post.
+    if (isMultiattackItem(item)) {
+      const multiattack = multiattackCandidate(actor, item);
+      if (multiattack) return [multiattack];
+    }
     const activities = collectionValues(item.system?.activities);
     if (!activities.length) return [];
     if (!isCombatItem(item)) return [];

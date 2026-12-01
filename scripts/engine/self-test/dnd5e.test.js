@@ -4,7 +4,8 @@ import { activationCost, dnd5eBudget, dnd5eTurnPool } from "../../systems/dnd5e/
 import { activityRange, averageFormula, buildDnd5eCandidates, hitChance, saveFailChance } from "../../systems/dnd5e/actions.js";
 import { withDnd5eBonusActions } from "../../systems/dnd5e/planning.js";
 import { dnd5eSpent, readDnd5eChatAction } from "../../systems/dnd5e/tracker.js";
-import { resourceRevertOp, resourceSnapshot, spellSlotFor } from "../../systems/dnd5e/execution.js";
+import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor } from "../../systems/dnd5e/execution.js";
+import { extraAttackCount, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
 
 const previousGame = globalThis.game;
 
@@ -170,6 +171,85 @@ try {
   const op = resourceRevertOp(before, after);
   assert.deepEqual([op.kind, op.spells, op.itemUses, op.quantity], ["dnd5e-resources", { spell2: 1 }, 0, null], "undo restores only what the use spent");
   assert.equal(resourceRevertOp(before, before), null, "nothing spent: no undo op");
+
+  // --- Multiattack parsing (SRD texts, dnd5e 6 compendium) ---------------------------------------
+  const sw = { id: "WaEunPCFG0EddNTt", name: "Longsword" };
+  const ss = { id: "cXf5q5xw30ICGxZg", name: "Shortsword" };
+  assert.deepEqual(parseMultiattackSequence("<p>The [[lookup @name lowercase]]{monster} makes two [[/item .WaEunPCFG0EddNTt]]{longsword} attacks. If it has a [[/item .cXf5q5xw30ICGxZg]]{shortsword} drawn, it can also make a shortsword attack.</p>", [sw, ss]),
+    ["WaEunPCFG0EddNTt", "WaEunPCFG0EddNTt"], "Veteran: two longsword attacks; the optional shortsword isn't counted");
+  const axe = { id: "T1QQrbvnvnM73eIe", name: "Battleaxe" };
+  const star = { id: "5ri5zr7IJKsaZNF7", name: "Morningstar" };
+  assert.deepEqual(parseMultiattackSequence("<p>The [[lookup @name lowercase]]{monster} makes two attacks: one with its [[/item .T1QQrbvnvnM73eIe]]{battleaxe} and one with its [[/item .5ri5zr7IJKsaZNF7]]{morningstar}.</p>", [axe, star]),
+    [axe.id, star.id], "Ettin: one of each");
+  const scim = { id: "tSPkVJScEndipsFU", name: "Scimitar" };
+  const dagger = { id: "mBUKIzY6aUW5Fnlm", name: "Dagger" };
+  assert.deepEqual(parseMultiattackSequence("<p>The [[lookup @name lowercase]]{monster} makes three melee attacks: two with its [[/item .tSPkVJScEndipsFU]]{scimitar} and one with its [[/item .mBUKIzY6aUW5Fnlm]]{dagger}. Or the [[lookup @name lowercase]]{monster} makes two ranged attacks with its [[/item .mBUKIzY6aUW5Fnlm]]{daggers}.</p>", [scim, dagger]),
+    [scim.id, scim.id, dagger.id], "Bandit Captain: the first option only");
+  const bite = { id: "060hAjIEDdMDfVoE", name: "Bite" };
+  const claw = { id: "pzDFBmC7wfQsMJzw", name: "Claw" };
+  assert.deepEqual(parseMultiattackSequence("<p>The [[lookup @name lowercase]]{monster} can use its [[/item .ySrfqC410pMPhqpH]]{Frightful Presence}. It then makes three attacks: one with its [[/item .060hAjIEDdMDfVoE]]{bite} and two with its [[/item .pzDFBmC7wfQsMJzw]]{claws}.</p>", [bite, claw]),
+    [bite.id, claw.id, claw.id], "Adult Red Dragon: Frightful Presence isn't an attack");
+  assert.deepEqual(parseMultiattackSequence("The hobgoblin makes two attacks with its scimitar.", [{ id: "s1", name: "Scimitar" }]), ["s1", "s1"], "homebrew text without links");
+  assert.deepEqual(parseMultiattackSequence("The beast makes two attacks: one with its bite and one with its claws.", [{ id: "b", name: "Bite" }, { id: "c", name: "Claw" }]), ["b", "c"], "plural names match");
+  assert.deepEqual(parseMultiattackSequence("It makes two melee attacks.", [{ id: "bow", name: "Bow", ranged: true }, { id: "club", name: "Club", ranged: false }]), ["club", "club"], "no weapon named: a melee weapon for melee attacks");
+  assert.deepEqual(parseMultiattackSequence("It uses its Frightful Presence.", [bite]), [], "no attacks: nothing to plan");
+  assert.equal(extraAttackCount({ items: [{ name: "Extra Attack" }] }), 2);
+  assert.equal(extraAttackCount({ items: [{ name: "Extra Attack (2)" }] }), 3);
+
+  // Multiattack becomes one Attack step that makes every listed attack.
+  const bearItems = [
+    weapon({ id: "bite", name: "Bite", toHit: 6, damage: "1d8 + 4" }),
+    weapon({ id: "claws", name: "Claws", toHit: 6, damage: "2d6 + 4" }),
+    { id: "multi", name: "Multiattack", type: "feat", img: "", system: {
+      description: { value: "<p>The bear makes two attacks: one with its [[/item .bite]]{bite} and one with its [[/item .claws]]{claws}.</p>" },
+      activities: activities([{ id: "m", type: "utility", activation: { type: "action" }, range: { units: "self" }, target: {} }]),
+    } },
+  ];
+  const bear = buildDnd5eCandidates({ ...context, actor: { document: { id: "bear", name: "Brown Bear", items: bearItems, system: { spells: {} } } } });
+  const multi = bear.candidates.find((candidate) => candidate.slug === "multiattack");
+  assert.ok(multi, "the Multiattack is an attack option");
+  assert.equal(multi.name, "Multiattack (Bite, Claws)");
+  assert.deepEqual(multi.dnd5e.sequence.map((entry) => entry.itemId), ["bite", "claws"]);
+  assert.equal(multi.averageDamage, 19.5);
+  assert.ok(multi.score > bear.candidates.find((candidate) => candidate.name === "Claws").score, "both attacks beat either one");
+  assert.match(multi.reason, /^2 attacks at/);
+
+  // Extra Attack: the weapon step makes two attacks and is scored for both.
+  const fighter = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [sword, { id: "ea", name: "Extra Attack", type: "feat", system: { activities: activities([]) } }] } } });
+  const twoSwings = fighter.candidates.find((candidate) => candidate.name === "Longsword");
+  assert.equal(twoSwings.dnd5e.sequence.length, 2);
+  assert.ok(twoSwings.score > swordCandidate.score, "two attacks are worth more than one");
+
+  // Execution runs every attack and undoes them all (ammunition back to where it started).
+  const used = [];
+  let quantity = 20;
+  const shoot = (id) => ({ id, use: async () => { quantity -= 1; used.push(id); return { message: { id: `msg-${used.length}` } }; } });
+  const bowItem = { id: "bow", name: "Shortbow", get system() { return { quantity, activities: new Map([["a", shoot("a")]]) }; } };
+  const archer = { uuid: "Actor.archer", system: { spells: {} }, items: new Map([["bow", bowItem]]) };
+  const volley = await executeDnd5eActivity({
+    actor: archer, step: {}, action: { name: "Shortbow", item: bowItem, activityId: "a", targetingProfile: {}, dnd5e: { sequence: [{ itemId: "bow", activityId: "a" }, { itemId: "bow", activityId: "a" }] } },
+  });
+  assert.equal(volley.status, "done");
+  assert.deepEqual(used, ["a", "a"]);
+  const ops = volley.patch.execution.revert.ops;
+  assert.deepEqual(ops.filter((op) => op.kind === "chat").map((op) => op.messageId).toSorted(), ["msg-1", "msg-2"], "every card is undone");
+  assert.deepEqual(ops.filter((op) => op.kind === "dnd5e-resources").map((op) => op.quantity), [19, 20], "last attack undoes first, ending at the starting quantity");
+  let calls = 0;
+  const flaky = { id: "x", name: "Claws", system: { activities: new Map([["a", { use: async () => (calls++ === 0 ? { message: { id: "m1" } } : null) }]]) } };
+  const partial = await executeDnd5eActivity({
+    actor: { uuid: "Actor.x", system: {}, items: new Map([["x", flaky]]) }, step: {},
+    action: { name: "Multiattack", targetingProfile: {}, dnd5e: { sequence: [{ itemId: "x", activityId: "a" }, { itemId: "x", activityId: "a" }] } },
+  });
+  assert.equal(partial.status, "done", "a cancelled second attack keeps the first");
+  assert.match(partial.patch.execution.result, /1 of 2 attacks/);
+
+  // Tracking: weapon cards clicked on the sheet share one Attack action.
+  const swing = { cost: 1, weaponAttack: true };
+  assert.equal(dnd5eSpent([swing, swing], { attacksPerAction: 2 }).normal, 1, "Extra Attack: two swings, one action");
+  assert.equal(dnd5eSpent([swing, swing, swing], { attacksPerAction: 2 }).normal, 2, "a third swing needs another action");
+  assert.equal(dnd5eSpent([swing, swing]).normal, 2, "without Extra Attack each swing is an action");
+  assert.equal(dnd5eSpent([{ cost: 1, multiattack: 3 }, swing, swing, swing]).normal, 1, "a Multiattack covers the attacks it lists");
+  assert.equal(readDnd5eChatAction({ type: "usage", system: { activation: { type: "action" }, activity: { uuid: "x", type: "attack" }, item: { name: "Claws", type: "weapon" } } }).weaponAttack, true);
 
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };

@@ -2108,7 +2108,11 @@
       "ForecastHint": "Expected at the start of your next turn: one action, one bonus action, one reaction and your speed.",
       "TrackerHint": "Tracks this turn's action, bonus action, reaction and movement from chat cards, completed steps and token moves.",
       "PipsHint": "Click: spend · Right-click: refund",
-      "BonusPlanned": "Bonus action already planned."
+      "BonusPlanned": "Bonus action already planned.",
+      "AttacksReason": "{count} attacks at {chance}% to hit {name}, about {damage} damage.",
+      "MultiattackName": "{name} ({attacks})",
+      "AttacksMade": "{name}: {count} attacks.",
+      "AttacksPartial": "{name}: {made} of {count} attacks, then stopped ({reason})."
     }
   }
 }

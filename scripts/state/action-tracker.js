@@ -7,6 +7,7 @@ import { t } from "../i18n.js";
 import { movementActionsSpent } from "./token-refresh.js";
 import { canvasMovementEntries, recordedMovementIds } from "./canvas-movement.js";
 import { canvasMovementFeet, dnd5eSpent } from "../systems/dnd5e/tracker.js";
+import { extraAttackCount } from "../systems/dnd5e/multiattack.js";
 import { isDnd5e } from "../system.js";
 import { readActorSpeed, readConditions } from "../readers/actor-profile.js";
 
@@ -164,6 +165,7 @@ export function trackedActionContext(context, { combat = globalThis.game?.combat
     ];
     const spent = dnd5eSpent(entries, {
       canvasFeet: canvasMovementFeet(combat.combatant, excludedMovement),
+      attacksPerAction: extraAttackCount(actorDocument(context)),
       adjustments: { normal: receipts.normalAdjustment, bonus: receipts.bonusAdjustment, reaction: receipts.reactionAdjustment },
     });
     const tracked = {

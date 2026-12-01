@@ -81,9 +81,23 @@ export function spellSlotFor(actor, item) {
   return slots.find(([key]) => key !== "pact")?.[0] ?? pact?.[0] ?? null;
 }
 
-export async function executeDnd5eActivity({ actor, step, action, event = null, choices = {}, patch = {} }) {
+// The activities one step uses, in order: a Multiattack's attacks, a weapon's Extra Attacks, or the
+// single activity.
+function stepActivities(actor, action) {
+  const sequence = action?.dnd5e?.sequence;
+  if (Array.isArray(sequence) && sequence.length) {
+    return sequence.map((entry) => {
+      const item = actor?.items?.get?.(entry.itemId) ?? null;
+      return { item, activity: item?.system?.activities?.get?.(entry.activityId) ?? null, name: entry.name ?? item?.name ?? "" };
+    });
+  }
   const { item, activity } = findActivity(actor, action);
-  if (!activity || typeof activity.use !== "function") {
+  return [{ item, activity, name: action?.name ?? item?.name ?? "" }];
+}
+
+export async function executeDnd5eActivity({ actor, step, action, event = null, choices = {}, patch = {} }) {
+  const uses = stepActivities(actor, action);
+  if (!uses.length || uses.some(({ activity }) => typeof activity?.use !== "function")) {
     const error = t("Dnd5e.NoActivity", "{name} can't be used from here any more.", { name: action?.name ?? "" });
     return { status: "failed", patch: executionPatch(patch, "failed", { error }), error };
   }
@@ -91,32 +105,56 @@ export async function executeDnd5eActivity({ actor, step, action, event = null, 
   if (target?.tokens?.length > 1) setTokenTargets(target.tokens);
   else if (target?.token) setTarget(target.token);
 
-  const before = resourceSnapshot(actor, item, activity);
-  let usage;
-  try {
-    // The plan already chose the spell and its slot: cast without the usage dialog. Shift-click
-    // opens it, to upcast or change what is consumed.
-    const slot = spellSlotFor(actor, item);
-    const configure = event?.shiftKey === true;
-    usage = await activity.use({ event, ...(slot ? { spell: { slot } } : {}) }, { configure }, {});
-  } catch (error) {
-    return { status: "failed", patch: executionPatch(patch, "failed", { error: error.message }), error: error.message };
+  // The plan already chose the spell and its slot: cast without the usage dialog. Shift-click
+  // opens it, to upcast or change what is consumed.
+  const configure = event?.shiftKey === true;
+  const messages = [];
+  const resourceOps = [];
+  const results = [];
+  let stoppedAt = null;
+  let failure = null;
+  for (const [index, { item, activity, name }] of uses.entries()) {
+    const before = resourceSnapshot(actor, item, activity);
+    let usage;
+    try {
+      const slot = spellSlotFor(actor, item);
+      usage = await activity.use({ event, ...(slot ? { spell: { slot } } : {}) }, { configure }, {});
+    } catch (error) {
+      failure = error.message;
+    }
+    // A cancelled usage dialog returns nothing.
+    if (!usage) {
+      stoppedAt = index;
+      failure ??= t("Dnd5e.Cancelled", "{name} was cancelled.", { name });
+      break;
+    }
+    results.push(usage);
+    if (usage.message) messages.push(usage.message);
+    const op = resourceRevertOp(before, resourceSnapshot(actor, item, activity));
+    if (op) resourceOps.push(op);
   }
-  // A cancelled usage dialog returns nothing.
-  if (!usage) {
-    const error = t("Dnd5e.Cancelled", "{name} was cancelled.", { name: action?.name ?? "" });
-    return { status: "failed", patch: executionPatch(patch, "failed", { error }), error };
+  // Nothing happened: the step stays pending.
+  if (!results.length) {
+    return { status: "failed", patch: executionPatch(patch, "failed", { error: failure }), error: failure };
   }
-  const after = resourceSnapshot(actor, item, activity);
-  const message = usage.message ?? null;
   const targetPatch = target ? { targetTokenIds: target.ids ?? [target.id], targetLabel: target.label } : {};
-  const execution = {
+  const revert = chatActionRevert({ message: messages[0] ?? null }, action, { target });
+  const extraChat = messages.slice(1).map((message) => ({ kind: "chat", messageId: message.id ?? message._id })).filter((op) => op.messageId);
+  const result = uses.length > 1
+    ? stoppedAt === null
+      ? t("Dnd5e.AttacksMade", "{name}: {count} attacks.", { name: action?.name ?? "", count: results.length })
+      : t("Dnd5e.AttacksPartial", "{name}: {made} of {count} attacks, then stopped ({reason}).", { name: action?.name ?? "", made: results.length, count: uses.length, reason: failure })
+    : t("Dnd5e.Used", "{name} used.", { name: action?.name ?? uses[0].name });
+  let execution = {
     status: "done",
     patch: executionPatch({ ...patch, ...targetPatch }, "done", {
-      result: t("Dnd5e.Used", "{name} used.", { name: action?.name ?? item?.name ?? "" }),
-      revert: chatActionRevert({ message }, action, { target }),
+      result,
+      revert: revert ? { ...revert, ops: [...revert.ops, ...extraChat] } : (extraChat.length ? { ops: extraChat, manualWarnings: [] } : null),
     }),
-    nativeResult: usage,
+    nativeResult: results[0],
   };
-  return attachRevertOp(execution, resourceRevertOp(before, after));
+  // attachRevertOp prepends, so the last attack's op runs first on undo: an item used by several
+  // attacks (ammunition) ends back at its count from before the first one.
+  for (const op of resourceOps) execution = attachRevertOp(execution, op);
+  return execution;
 }

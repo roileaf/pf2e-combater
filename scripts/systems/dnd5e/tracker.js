@@ -3,6 +3,7 @@
 // recorded movement history, and each Dash adds one more speed's worth of feet.
 
 import { activationCost, BONUS_COST, REACTION_COST } from "./economy.js";
+import { isMultiattackItem, multiattackSequence } from "./multiattack.js";
 
 function slugify(value) {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -22,13 +23,14 @@ function messageActivity(uuid) {
 function usageData(message) {
   const system = message?.system ?? {};
   if (message?.type === "usage" || system.activity?.uuid) {
-    return { activation: system.activation?.type, activityUuid: system.activity?.uuid, item: system.item ?? null, usage: true };
+    return { activation: system.activation?.type, activityUuid: system.activity?.uuid, activityType: system.activity?.type, item: system.item ?? null, usage: true };
   }
   const flags = message?.flags?.dnd5e ?? {};
   if (!flags.activity) return null;
   return {
     activation: flags.activation?.type,
     activityUuid: flags.activity.uuid,
+    activityType: flags.activity.type,
     item: flags.item ?? null,
     usage: !flags.messageType || flags.messageType === "usage",
   };
@@ -43,7 +45,14 @@ export function readDnd5eChatAction(message) {
   const cost = activationCost(data.activation ?? activity?.activation?.type ?? null);
   if (cost === null || cost === 0) return null;
   const itemName = data.item?.name ?? activity?.item?.name ?? "";
+  const activityType = data.activityType ?? activity?.type ?? null;
+  // A Multiattack card opens one Attack action for the attacks it lists; the weapon cards that
+  // follow are those attacks, not more actions.
+  const multiattackItem = isMultiattackItem({ type: "feat", name: itemName }) ? messageActivity(data.item?.uuid) : null;
+  const multiattack = multiattackItem ? multiattackSequence(multiattackItem.actor ?? multiattackItem.parent, multiattackItem).length : 0;
   return {
+    ...(activityType === "attack" && data.item?.type !== "spell" ? { weaponAttack: true } : {}),
+    ...(multiattack > 1 ? { multiattack } : isMultiattackItem({ type: "feat", name: itemName }) ? { multiattack: 1 } : {}),
     cost,
     slug: slugify(itemName || "action"),
     label: itemName,
@@ -73,9 +82,24 @@ export function canvasMovementFeet(combatant, excludedMovementIds = []) {
 }
 
 // Turns the turn's spend entries into the 5e spend record the budget reads.
-export function dnd5eSpent(entries, { canvasFeet = 0, adjustments = {} } = {}) {
+// attacksPerAction: Extra Attack's attacks per Attack action. Weapon attack cards posted from the
+// sheet are grouped: the first opens an Attack action, the rest of its attacks are free. A
+// Multiattack card opens one for the attacks it lists.
+export function dnd5eSpent(entries, { canvasFeet = 0, adjustments = {}, attacksPerAction = 1 } = {}) {
   const spent = { normal: 0, bonus: 0, reaction: 0, feet: Math.max(0, Number(canvasFeet) || 0), dashes: 0 };
+  let openAttacks = 0;
   for (const entry of entries ?? []) {
+    if (entry?.multiattack && Number(entry?.cost) > 0) {
+      spent.normal += Number(entry.cost);
+      openAttacks = Math.max(0, Number(entry.multiattack) || 0);
+      continue;
+    }
+    if (entry?.weaponAttack && Number(entry?.cost) === 1) {
+      if (openAttacks > 0) { openAttacks -= 1; continue; }
+      spent.normal += 1;
+      openAttacks = Math.max(0, (Number(attacksPerAction) || 1) - 1);
+      continue;
+    }
     if (entry?.cost === BONUS_COST) spent.bonus += 1;
     else if (entry?.cost === REACTION_COST) spent.reaction += 1;
     else if (Number(entry?.cost) > 0) spent.normal += Number(entry.cost);

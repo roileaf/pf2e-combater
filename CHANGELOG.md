@@ -10,7 +10,8 @@
   - **Auto-fill:** plans one action plus free movement. When something is worth it, the bonus action is added too, for example Guiding Bolt then Healing Word on a hurt ally.
   - **Scoring:** uses chance to hit against AC, the chance a target fails its save, and average damage or healing.
   - **Running steps:** goes through the system's own activity use, so slots, uses, templates and chat cards (and midi-qol, if you use it) behave as from the sheet. Spells are cast from the lowest slot that works; Shift-click opens the cast dialog to upcast. Undo restores the slots and uses a step spent and deletes its card.
-  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, Extra Attack beyond its damage estimate, reactions in plans, and opportunity attacks.
+  - **Extra Attack and Multiattack:** an Attack step makes all its attacks. A fighter with Extra Attack swings twice. A monster's Multiattack is read from its text, for example "one with its bite and two with its claws", and becomes one step that makes each attack, using only the first option when the text offers alternatives. Undo removes every card and restores ammunition. Attacks clicked on the sheet are grouped the same way: both Extra Attack swings, or a Multiattack card and the attacks it lists, cost one action.
+  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, reactions in plans, opportunity attacks, recharge abilities and legendary actions.
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed
