@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.11.3]
+
+### Added
+
+- **Known creatures: open the portrait and the description.** In read-only Intel (Known creatures and Known Intel), clicking a creature's thumbnail opens its full portrait, and clicking its name shows the creature's description under the header. Players get the description once the creature's Identity is known.
+
+### Fixed
+
+- **Known creatures were all named "Unknown creature".** A creature whose Identity isn't revealed now goes by the name on its token, as it already did in the combat tracker's Known Intel. It is "Unknown creature" only when no visible token of it exists.
+- **"Your turn begins" free actions never showed as available.** Unleash Psyche and other free actions with that trigger are now offered while planning your turn. Their requirements are not tracked; you decide whether they apply.
+
 ## [2.11.2]
 
 ### Added
