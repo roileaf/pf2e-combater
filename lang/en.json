@@ -2154,7 +2154,10 @@
       "OpportunityTrigger": "A hostile creature you can see moves out of your reach.",
       "ReactionNowTitle": "Reaction now",
       "ReactionHoldTitle": "Hold your reaction",
-      "ReactionAddTooltip": "Add to uncounted actions, then run it when its trigger happens."
+      "ReactionAddTooltip": "Add to uncounted actions, then run it when its trigger happens.",
+      "LegendaryNotice": "{name} ({left}/{max} legendary): {action}. {reason}",
+      "LegendaryCardTitle": "Legendary action ({left}/{max})",
+      "LegendaryAddTooltip": "Add to uncounted actions, then run it at the end of this turn."
     }
   }
 }

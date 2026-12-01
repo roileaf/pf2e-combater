@@ -4,6 +4,9 @@ import { registerRechargeTracking } from "./engine/npc-recharge-state.js";
 import { registerActionTrackerHooks } from "./state/action-tracker.js";
 import { delayedTurn, handleTurnControl, registerTurnControlHooks } from "./state/turn-controls.js";
 import { registerDnd5eReactionHooks } from "./systems/dnd5e/reactions.js";
+import { registerLegendaryHooks } from "./systems/dnd5e/legendary.js";
+import { readCombatContext } from "./state/combat-context.js";
+import { buildCandidates } from "./engine/candidates.js";
 import { registerReadyMarkerHooks } from "./ui/ready-marker.js";
 import { registerUpcomingTurnHooks } from "./ui/panel/upcoming-turns.js";
 import { componentEnabled, migrateDeprecatedFlankingRule, migrateVisionerCombatSettings, panelComponentsEnabled, playerAccessAllowed, registerSettings, setting, SETTINGS } from "./settings.js";
@@ -359,6 +362,10 @@ function scheduleDocumentRefresh(document, source) {
 registerActionTrackerHooks(scheduleRefresh);
 registerTurnControlHooks(scheduleRefresh);
 registerDnd5eReactionHooks(scheduleRefresh);
+registerLegendaryHooks({
+  readContext: (combatant) => readCombatContext("legendary", { combatant }),
+  buildCandidates,
+});
 registerReadyMarkerHooks();
 registerUpcomingTurnHooks(scheduleRefresh);
 

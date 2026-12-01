@@ -676,6 +676,35 @@
     <div class="combater-plan">
       {{#if actor}}{{> draftSequence}}{{/if}}
 
+      {{#if builder.legendarySuggestion}}
+        <section class="combater-held-reaction-panel">
+          <article class="combater-alt combater-builder-card combater-held-reaction combater-legendary-suggestion">
+            <div class="combater-alt-head">
+              <span class="combater-alt-title"><strong>{{builder.legendarySuggestion.title}}</strong></span>
+            </div>
+            <div class="combater-alt-details">
+              <div class="combater-alt-step combater-held-reaction-row">
+                <span class="combater-step-cost cost-legendary">
+                  <img class="combater-cost-glyph" src="{{builder.legendarySuggestion.glyph}}" alt="">
+                </span>
+                <div class="combater-alt-step-body">
+                  <h4>
+                    {{#if builder.legendarySuggestion.img}}<img class="combater-action-img" src="{{builder.legendarySuggestion.img}}" alt="">{{/if}}
+                    <span>{{builder.legendarySuggestion.name}}</span>
+                  </h4>
+                  <span class="combater-target" data-tooltip="{{builder.legendarySuggestion.reason}}">{{builder.legendarySuggestion.reason}}</span>
+                </div>
+                {{#if builder.legendarySuggestion.canAdd}}
+                  <button type="button" class="combater-run combater-add-action" data-add-held-reaction="{{builder.legendarySuggestion.key}}" data-tooltip="{{builder.legendarySuggestion.addTooltip}}" aria-label="{{builder.legendarySuggestion.addTooltip}}">
+                    <i class="fa-solid fa-plus"></i>
+                  </button>
+                {{/if}}
+              </div>
+            </div>
+          </article>
+        </section>
+      {{/if}}
+
       {{#if builder.heldReaction}}
         <section class="combater-held-reaction-panel">
           <article class="combater-alt combater-builder-card combater-held-reaction {{#if builder.heldReaction.live}}is-live{{/if}}">

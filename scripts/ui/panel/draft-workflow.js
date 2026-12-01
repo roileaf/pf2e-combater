@@ -874,18 +874,21 @@ export async function addPanelLoadoutAdvice(panel, advice) {
 
 // Uncounted adds run alongside the plan but off-budget. Allowed for the plan owner and
 // for a GM running an AFK player's shared plan (hence _canExecuteDraft, not _canEditDraft).
-export async function addPanelUncountedAction(panel, actionKey) {
+// plannedTarget: the add comes from a suggestion (held reaction, legendary action) that already
+// names its target, so the step keeps it instead of waiting for the player's own Foundry target.
+export async function addPanelUncountedAction(panel, actionKey, { plannedTarget = false } = {}) {
   return appendAtomizedActionToDraft(panel, actionKey, {
     listKey: "uncounted",
     canEdit: (activePanel) => activePanel._canExecuteDraft(),
     checkBudgetAndMinion: false,
+    plannedTarget,
   });
 }
 
 // Shared by addPanelAction/addPanelUncountedAction, which differ only in which draft list they
 // append to, which permission gate applies, and whether a plan add can be refused/redirected
 // (budget check, minion-browse delegation) -- off-budget uncounted adds skip both by design.
-async function appendAtomizedActionToDraft(panel, actionKey, { listKey, canEdit, checkBudgetAndMinion }) {
+async function appendAtomizedActionToDraft(panel, actionKey, { listKey, canEdit, checkBudgetAndMinion, plannedTarget = false }) {
   if (!canEdit(panel)) return;
   const action = panel._findBuilderAction(actionKey);
   if (!panel._context || !action || (action.userExcluded && globalThis.game?.user?.isGM !== true)) return;
@@ -937,8 +940,9 @@ async function appendAtomizedActionToDraft(panel, actionKey, { listKey, canEdit,
           ...(atom?.movementAction ? { movementAction: atom.movementAction } : {}),
           requiresDestination: requiresDestinationForAction(atom),
           requiresTarget: requiresTargetForAction(atom),
-          // Only Auto-fill picks targets: an action you add yourself runs on your own Foundry target.
-          ownTarget: true,
+          // Only Auto-fill (and the suggestion cards) pick targets: an action you add yourself runs
+          // on your own Foundry target.
+          ownTarget: !plannedTarget,
           ...(atom?.groupId
             ? { groupId: atom.groupId, groupLabel: atom.groupLabel, ...(Number.isFinite(atom?.atomIndex) ? { atomIndex: atom.atomIndex } : {}) }
             : atom?.activityProfile?.requiresDistinctTargets

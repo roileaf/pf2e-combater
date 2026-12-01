@@ -8,6 +8,8 @@ import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor 
 import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
 import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
+import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legendarySuggestionText } from "../../systems/dnd5e/legendary.js";
+import { legendarySuggestionView } from "../../ui/panel/view-model.js";
 import { bestDnd5eReaction, clearDnd5eReactionTriggers, reactionAcBonus, reactionKind, recordDnd5eReactionTrigger, REACTION_KIND } from "../../systems/dnd5e/reactions.js";
 
 const previousGame = globalThis.game;
@@ -429,6 +431,39 @@ try {
   assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat)?.combatant.id, "cw", "an off-turn attack is an opportunity attack or a readied action");
   assert.equal(reactionCardSpend(reactionUsage("action", "o1"), trackingCombat), null, "the raider's own turn action isn't a reaction");
   assert.equal(reactionCardSpend(reactionUsage("bonus", "wt"), trackingCombat), null);
+  delete globalThis.game.combat;
+
+  // --- Legendary suggestions -------------------------------------------------------------------------
+  const legendaryActor = (left, max = 3, hp = 200) => ({ system: { resources: { legact: { max, value: left } }, attributes: { hp: { value: hp } } } });
+  const dragonC = { id: "cd", name: "Dragon", actor: legendaryActor(3) };
+  const spentC = { id: "cs", name: "Tired Dragon", actor: legendaryActor(0) };
+  const deadC = { id: "cx", name: "Dead Dragon", actor: legendaryActor(3, 3, 0) };
+  const heroC = { id: "ch", name: "Zanna", actor: { system: { attributes: { hp: { value: 20 } } } } };
+  const legendaryCombat = { started: true, combatants: [dragonC, spentC, deadC, heroC] };
+  assert.deepEqual(legendaryCombatants(legendaryCombat, "ch").map((entry) => entry.id), ["cd"], "points left, alive, legendary");
+  assert.deepEqual(legendaryCombatants(legendaryCombat, "cd").map((entry) => entry.id), [], "not at the end of its own turn");
+  const tailOption = { name: "Tail Attack", actionCost: "legendary", available: true, score: 120, reason: "95% to hit Zanna, about 17 damage." };
+  const wingOption = { name: "Wing Attack", actionCost: "legendary", available: true, score: 60 };
+  const detectOption = { name: "Detect", actionCost: "legendary", available: true, score: -10 };
+  const priceyOption = { name: "Big Wing", actionCost: "legendary", available: false, score: 500 };
+  assert.equal(bestLegendaryAction([wingOption, tailOption, detectOption, priceyOption, { ...swordCandidate, score: 999 }])?.name, "Tail Attack", "best affordable legendary action only");
+  assert.equal(bestLegendaryAction([detectOption]), null, "nothing worth a point: no suggestion");
+  const suggested = legendarySuggestions(legendaryCombat, "ch", {
+    readContext: (combatant) => ({ combatant }),
+    buildCandidates: () => ({ candidates: [wingOption, tailOption] }),
+  });
+  assert.equal(suggested.length, 1);
+  assert.equal(legendarySuggestionText(suggested[0]), "Dragon (3/3 legendary): Tail Attack. 95% to hit Zanna, about 17 damage.");
+  assert.equal(legendarySuggestions(legendaryCombat, "ch", { readContext: () => { throw new Error("no canvas"); }, buildCandidates: () => ({}) }).length, 0, "a failed read skips the creature");
+
+  // The dragon's panel shows it while someone else acts, never on its own turn.
+  const legendaryBuilder = { context: { combatant: { id: "cd" } }, tabs: { legendary: { all: [{ ...tailOption, key: "tail" }] } } };
+  const lookup = { get: (id) => legendaryCombat.combatants.find((entry) => entry.id === id) };
+  globalThis.game.combat = { started: true, combatant: heroC, combatants: lookup };
+  assert.equal(legendarySuggestionView(legendaryBuilder)?.name, "Tail Attack");
+  assert.match(legendarySuggestionView(legendaryBuilder).title, /\(3\/3\)/);
+  globalThis.game.combat = { started: true, combatant: dragonC, combatants: lookup };
+  assert.equal(legendarySuggestionView(legendaryBuilder), null, "not on its own turn");
   delete globalThis.game.combat;
 
   // PF2e is untouched by all of this.

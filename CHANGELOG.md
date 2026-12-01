@@ -20,6 +20,7 @@
     - **Points:** a 2-point action needs 2 points left.
     - **Attacks:** a feature that only makes an attack, like Tail Attack, posts the feature (spending the points), then rolls that weapon's attack.
     - **Undo and your turn:** undo gives the points back. Using one on another creature's turn doesn't touch that creature's actions.
+    - **Suggestions:** when a turn ends, the GM gets a notice for each legendary creature with points left, naming its best legendary action, for example "Adult Red Dragon (3/3 legendary): Tail Attack. 95% to hit Zanna, about 17 damage." The creature's panel shows the same suggestion while someone else acts; its "+" adds it to uncounted actions, already aimed at the suggested target.
   - **Reactions:**
     - **Hold your reaction:** the plan shows the reaction worth holding this round and why, for example "Shield: +5 AC when an attack hits (Orc can reach you)". Its "+" adds it to uncounted actions, to run when the trigger happens.
     - **Reaction now:** when an attack on you, damage you take, or an enemy's spell is posted to chat, the card says what the reaction does right now. Shield shows "Turns Orc's hit (15 vs AC 11) into a miss" only when the total falls inside its +5; a miss, a critical hit or a total that beats it anyway ranks it low.
@@ -31,7 +32,7 @@
     - **Ready:** costs one action (it was two, the PF2e cost).
     - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
     - **Light:** targeting an object, it no longer counts as a debuff.
-  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, and automatic legendary action suggestions at the end of each turn (they are listed, scored, in the Legendary tab).
+  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, and class and NPC tactic profiles.
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed

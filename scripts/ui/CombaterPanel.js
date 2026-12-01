@@ -850,8 +850,8 @@ class CombaterPanel extends HandlebarsApplicationMixin(ApplicationV2) {
     return addPanelAction(this, actionKey);
   }
 
-  async _addUncountedAction(actionKey) {
-    return addPanelUncountedAction(this, actionKey);
+  async _addUncountedAction(actionKey, options = {}) {
+    return addPanelUncountedAction(this, actionKey, options);
   }
 
   async _addSustainSpell(spellId) {

@@ -19,6 +19,8 @@ import { rkWarningLabel, rkWarningsForStep } from "../../engine/scoring/rk-warni
 import { t } from "../../i18n.js";
 import { bestDnd5eReaction } from "../../systems/dnd5e/reactions.js";
 import { reactionUsed } from "../../state/turn-controls.js";
+import { bestLegendaryAction, legendaryPointsMax } from "../../systems/dnd5e/legendary.js";
+import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { distanceFromCenterToTarget } from "../../readers/action/reach.js";
 import {
   mergeMovementOptions,
@@ -1186,6 +1188,30 @@ export function heldReactionView(builder, { readonly = false } = {}) {
   };
 }
 
+// D&D 5e: the legendary action to take at the end of the current creature's turn. Only while it
+// isn't this creature's own turn, and only with points left.
+export function legendarySuggestionView(builder, { readonly = false } = {}) {
+  if (!isDnd5e() || !builder?.tabs?.legendary) return null;
+  const combatantId = builder.context?.combatant?.id;
+  const combat = globalThis.game?.combat;
+  if (!combatantId || !combat?.started || combat.combatant?.id === combatantId) return null;
+  const actor = combat.combatants?.get?.(combatantId)?.actor ?? null;
+  const left = legendaryPointsLeft(actor);
+  if (left <= 0) return null;
+  const best = bestLegendaryAction(builder.tabs.legendary.all ?? []);
+  if (!best) return null;
+  return {
+    key: best.key,
+    name: best.name,
+    img: best.img ?? "",
+    glyph: actionGlyphIcon("legendary"),
+    reason: best.reason ?? "",
+    canAdd: !readonly,
+    title: t("Dnd5e.LegendaryCardTitle", "Legendary action ({left}/{max})", { left, max: legendaryPointsMax(actor) }),
+    addTooltip: t("Dnd5e.LegendaryAddTooltip", "Add to uncounted actions, then run it at the end of this turn."),
+  };
+}
+
 export function decorateBuilder(builder, activeTab, searchQuery = "", { sustainedSpells = [], awaitingGm = null, movementOptions = [], weaponOptions = [] } = {}) {
   if (!builder) return null;
   const draftReadonly = builder.draft?.readonly === true;
@@ -1259,6 +1285,7 @@ export function decorateBuilder(builder, activeTab, searchQuery = "", { sustaine
       warnings: [...new Set(draftSteps.map((step) => step.warning).filter(Boolean))],
     },
     heldReaction: heldReactionView(builder, { readonly: draftReadonly }),
+    legendarySuggestion: legendarySuggestionView(builder, { readonly: draftReadonly }),
     sustainedSpells: {
       hasEntries: sustainedEntries.length > 0,
       entries: sustainedEntries,
