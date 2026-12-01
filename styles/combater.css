@@ -6812,3 +6812,12 @@
   font-size: 11px; color: #e8c46f; white-space: nowrap;
 }
 .pf2e-combater .combater-tracker-legendary.is-spent { color: #6e6450; }
+
+/* D&D 5e: the reaction to hold this round; highlighted when its trigger just happened. */
+.combater-held-reaction.is-live {
+  border-color: var(--color-warm-2, #ee9b3a);
+  box-shadow: 0 0 0 1px var(--color-warm-2, #ee9b3a) inset;
+}
+.combater-held-reaction-row .combater-target {
+  white-space: normal;
+}

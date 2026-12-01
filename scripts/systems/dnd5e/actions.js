@@ -10,6 +10,7 @@ import { scoredAreaPlacement } from "../../engine/scoring/area.js";
 import { contextActorDocument } from "../../engine/actor-context.js";
 import { collectionValues } from "../../foundry-data.js";
 import { t } from "../../i18n.js";
+import { opportunityAttackCandidate, reactionAcBonus, reactionKind, reactionTriggerText, scoreDnd5eReaction } from "./reactions.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
 import { extraAttackCount, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
 
@@ -344,7 +345,14 @@ function targetReference(entry, type) {
 // allowApproach: at turn start, an attack with nobody in reach is still priced (against the
 // enemies a Move can bring into reach) and flagged needsApproach. When the planner re-scores on a
 // projected board, out of reach is out of reach.
-export function scoreDnd5eCandidate(context, candidate, { allowApproach = false } = {}) {
+export function scoreDnd5eCandidate(context, candidate, { allowApproach = false, asReactionBase = false } = {}) {
+  // A reaction is worth what its trigger makes it worth (an attack it can turn, damage it halves).
+  if (candidate.actionCost === REACTION_COST && !asReactionBase) {
+    const base = (target) => scoreDnd5eCandidate(target ? { ...context, enemies: [target] } : context, candidate, { asReactionBase: true });
+    const plain = base(null);
+    const reaction = scoreDnd5eReaction(context, candidate, base);
+    return { ...plain, needsApproach: false, ...reaction };
+  }
   const enemies = contextEnemies(context).filter(canAttackTarget).filter((entry) => hpPercent(entry) > 0);
   const range = candidate.targetingProfile?.maxRange ?? MELEE_REACH;
   const reachable = enemies.filter((entry) => inRange(entry, range));
@@ -540,6 +548,11 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
       concentration,
       limitedUses: numeric(item.system?.uses?.max, 0) > 0,
       recharge: rechargeOf(item, activity),
+      ...(actionCost === REACTION_COST ? {
+        reactionKind: reactionKind(item, activity, role),
+        reactionTrigger: reactionTriggerText(item, activity),
+        acBonus: reactionAcBonus(item, activity, actor),
+      } : {}),
     },
   };
   if (!legendaryWeapon) return candidate;
@@ -758,7 +771,9 @@ export function readDnd5eActions(context) {
       // wand blasts); a rope's or waterskin's "use" isn't a combat option.
       .filter((candidate) => ["spell", "feat", "weapon"].includes(item.type) || candidate.role !== "utility");
   });
-  return [...genericCandidates(context), ...fromItems];
+  // Every creature can make an Opportunity Attack with a melee weapon.
+  const opportunity = opportunityAttackCandidate(fromItems);
+  return [...genericCandidates(context), ...fromItems, ...(opportunity ? [opportunity] : [])];
 }
 
 // Same result shape as the PF2e buildCandidates.

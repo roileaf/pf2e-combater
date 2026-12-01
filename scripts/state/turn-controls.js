@@ -9,6 +9,8 @@ import { isSocketReady, requestTurnControl } from "../socket.js";
 import { awaitingFirstTurn } from "../rules/reaction-block.js";
 import { guarderReactionPool, guarderReactionsLeft } from "../integrations/guarder.js";
 import { reactionsBeforeFirstTurn } from "../settings.js";
+import { readDnd5eChatAction } from "../systems/dnd5e/tracker.js";
+import { REACTION_COST } from "../systems/dnd5e/economy.js";
 
 export const DELAY_FLAG = "delayedTurn";
 export const READY_FLAG = "readiedAction";
@@ -95,7 +97,9 @@ function externalReactionTracking() {
 export function reactionCardSpend(message, combat = globalThis.game?.combat) {
   if (!combat?.started || !message) return null;
   const ownNote = message.flags?.[MODULE_ID]?.reactionUse === true;
-  if (!ownNote) {
+  if (!ownNote && isDnd5e()) {
+    if (!dnd5eReactionCard(message, combat)) return null;
+  } else if (!ownNote) {
     if (message.isRoll || externalReactionTracking()) return null;
     let item;
     try { item = message.item; } catch (_error) { /* A deleted origin is not a reaction. */ }
@@ -111,6 +115,19 @@ export function reactionCardSpend(message, combat = globalThis.game?.combat) {
   // No reaction yet before its first turn (when the GM runs it that way): nothing to spend.
   if (awaitingFirstTurn(combatant, combat, { reactionsBeforeFirstTurn: reactionsBeforeFirstTurn() })) return null;
   return { combat, combatant };
+}
+
+// D&D 5e: a usage card for a reaction spends it; so does an action used outside the creature's own
+// turn (an Opportunity Attack, or the action it readied).
+function dnd5eReactionCard(message, combat) {
+  const spend = readDnd5eChatAction(message);
+  if (!spend) return false;
+  if (spend.cost === REACTION_COST) return true;
+  if (spend.cost !== 1) return false;
+  const active = combat?.combatant;
+  const tokenId = message.speaker?.token ?? null;
+  const actorId = message.speaker?.actor ?? null;
+  return Boolean(active) && !((tokenId && active.tokenId === tokenId) || (!tokenId && actorId && active.actorId === actorId));
 }
 
 // Spends the creature's reaction: our own marker, plus PF2e Reaction Checker's

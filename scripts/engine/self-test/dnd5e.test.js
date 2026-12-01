@@ -7,7 +7,8 @@ import { dnd5eSpent, readDnd5eChatAction } from "../../systems/dnd5e/tracker.js"
 import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor } from "../../systems/dnd5e/execution.js";
 import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
 import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
-import { readyCost } from "../../state/turn-controls.js";
+import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
+import { bestDnd5eReaction, clearDnd5eReactionTriggers, reactionAcBonus, reactionKind, recordDnd5eReactionTrigger, REACTION_KIND } from "../../systems/dnd5e/reactions.js";
 
 const previousGame = globalThis.game;
 
@@ -323,6 +324,112 @@ try {
   const legendaryAfter = { ...legendaryBefore, legendarySpent: 1 };
   assert.equal(resourceRevertOp(legendaryBefore, legendaryAfter).legendarySpent, 0, "undo gives the legendary point back");
   assert.equal(readyCost(), 1, "Ready takes one action in 5e");
+
+  // --- Reactions -----------------------------------------------------------------------------------
+  const reactionFeat = (id, name, condition, description = "", type = "utility", extra = {}) => ({
+    id, name, type: "feat", img: "",
+    system: {
+      description: { value: description },
+      activities: activities([{ id: `${id}-act`, type, activation: { type: "reaction", condition }, range: { value: 60, units: "ft" }, target: { affects: { type: "creature", count: 1 }, template: { type: "" } }, labels: {}, ...extra }]),
+    },
+  });
+  const shieldSpell = spell({ id: "shield", name: "Shield", level: 1, activation: "reaction", type: "utility", range: 0, affects: "self" });
+  shieldSpell.system.activities.contents[0].activation.condition = "which you take when you are hit by an attack or targeted by the magic missile spell";
+  const parry = reactionFeat("parry", "Parry", "", "<p>The knight adds 2 to its AC against one melee attack that would hit it.</p>");
+  const uncanny = reactionFeat("ud", "Uncanny Dodge", "When an attacker that you can see hits you with an attack", "<p>You can use your reaction to halve the attack's damage against you.</p>");
+  const counterspell = spell({ id: "cs", name: "Counterspell", level: 3, activation: "reaction", type: "utility" });
+  const rebuke = spell({ id: "hr", name: "Hellish Rebuke", level: 1, activation: "reaction", type: "save", save: "dex", dc: 13, damage: "2d10" });
+  rebuke.system.activities.contents[0].activation.condition = "which you take in response to being damaged by a creature within 60 feet of you that you can see";
+  assert.equal(reactionKind(shieldSpell, shieldSpell.system.activities.contents[0], "buff"), REACTION_KIND.AC);
+  assert.equal(reactionAcBonus(shieldSpell, shieldSpell.system.activities.contents[0]), 5, "Shield: +5 AC");
+  assert.equal(reactionAcBonus(parry, parry.system.activities.contents[0]), 2, "Parry reads its AC bonus from the text");
+  assert.equal(reactionKind(uncanny, uncanny.system.activities.contents[0], "utility"), REACTION_KIND.HALVE);
+  assert.equal(reactionKind(counterspell, counterspell.system.activities.contents[0], "utility"), REACTION_KIND.COUNTER);
+  assert.equal(reactionKind(rebuke, rebuke.system.activities.contents[0], "save-damage"), REACTION_KIND.RETALIATE);
+
+  const wizard = {
+    id: "w1", name: "Wizard", type: "character",
+    items: [sword, shieldSpell, uncanny, rebuke, counterspell],
+    system: { spells: { spell1: { value: 2, max: 2, level: 1 }, spell3: { value: 1, max: 1, level: 3 } } },
+  };
+  const raider = { id: "o1", name: "Orc", distance: 5, hpPercent: 1, ac: 13, actor: { system: { attributes: { hp: { value: 15 } }, abilities: { dex: { save: { value: 1 } } } } } };
+  const wizardContext = {
+    actor: { document: wizard }, token: { id: "wt" },
+    profile: { speed: 30, hp: { percent: 1 }, conditions: { slugs: [] }, defenses: { ac: 14 } },
+    enemies: [raider], allies: [],
+  };
+  const reactionOf = (result, name) => [...result.candidates, ...result.rejected.map((entry) => entry.action)].find((candidate) => candidate.name === name);
+  clearDnd5eReactionTriggers();
+  globalThis.game.combat = { id: "c1", round: 2, turn: 0, started: true };
+
+  // Held: an raider in reach makes Shield worth holding; nothing has happened yet.
+  const held = buildDnd5eCandidates(wizardContext);
+  const heldShield = reactionOf(held, "Shield");
+  assert.equal(heldShield.actionCost, "reaction");
+  assert.ok(heldShield.score > 0 && !heldShield.liveTrigger, "Shield is worth holding with an enemy in reach");
+  assert.match(heldShield.reason, /\+5 AC/);
+  assert.ok(reactionOf(held, "Counterspell").score < 0, "no enemy caster: Counterspell isn't worth holding");
+  const opportunity = held.candidates.find((candidate) => candidate.slug === "opportunity-attack");
+  assert.equal(opportunity?.name, "Opportunity Attack (Longsword)", "every creature gets an Opportunity Attack with its melee weapon");
+  assert.equal(opportunity.actionCost, "reaction");
+  assert.equal(opportunity.dnd5e.sequence, null, "one attack, not Extra Attack's");
+  assert.ok(opportunity.score > 0, "an enemy in reach might provoke");
+  const sheathed = { ...weapon({ id: "maul", name: "Maul", toHit: 7, damage: "2d6 + 4", equipped: false }) };
+  const armed = buildDnd5eCandidates({ ...wizardContext, actor: { document: { ...wizard, items: [sheathed, sword] } } });
+  assert.equal(armed.candidates.find((candidate) => candidate.slug === "opportunity-attack")?.name, "Opportunity Attack (Longsword)", "an unequipped weapon can't make the opportunity attack");
+  assert.ok(!withDnd5eTurnPasses([{ steps: [], score: 0 }], wizardContext, held.candidates)[0].steps.some((step) => step.actionCost === "reaction"), "reactions never become turn steps");
+
+  // Live: the raider's 17 hits AC 14; Shield's +5 turns it into a miss.
+  const attackOn = (total, natural) => ({
+    type: "attack", speaker: { token: "o1", actor: "raider-actor", alias: "Orc" },
+    rolls: [{ total, dice: [{ faces: 20, results: [{ result: natural, active: true }] }] }],
+    system: { targets: [{ token: "Scene.s.Token.wt", actor: "Actor.w1", ac: 14, name: "Wizard" }] },
+  });
+  assert.equal(recordDnd5eReactionTrigger(attackOn(17, 12)).length, 1);
+  const live = buildDnd5eCandidates(wizardContext);
+  const liveShield = reactionOf(live, "Shield");
+  assert.ok(liveShield.liveTrigger, "the attack is Shield's trigger");
+  assert.ok(liveShield.score > heldShield.score, "a hit Shield can turn is worth more than holding it");
+  assert.match(liveShield.reason, /Turns Orc's hit \(17 vs AC 14\) into a miss/);
+  assert.equal(bestDnd5eReaction(live.candidates)?.name, "Shield", "the live reaction is the one to use");
+  assert.ok(reactionOf(live, "Uncanny Dodge").liveTrigger, "a hit is Uncanny Dodge's trigger too");
+
+  clearDnd5eReactionTriggers();
+  recordDnd5eReactionTrigger(attackOn(21, 15));
+  assert.ok(reactionOf(buildDnd5eCandidates(wizardContext), "Shield").score < 0, "21 beats AC 19 anyway: Shield is wasted");
+  clearDnd5eReactionTriggers();
+  recordDnd5eReactionTrigger(attackOn(23, 20));
+  assert.match(reactionOf(buildDnd5eCandidates(wizardContext), "Shield").reason, /critical/, "AC can't stop a critical hit");
+  clearDnd5eReactionTriggers();
+  recordDnd5eReactionTrigger(attackOn(12, 8));
+  assert.ok(reactionOf(buildDnd5eCandidates(wizardContext), "Shield").score < 0, "a miss needs no Shield");
+
+  // Damage: Hellish Rebuke answers whoever just damaged you; Uncanny Dodge halves it.
+  clearDnd5eReactionTriggers();
+  recordDnd5eReactionTrigger({ type: "damage", speaker: { token: "o1", alias: "Orc" }, rolls: [{ total: 12, options: { type: "slashing" } }], system: { targets: [{ token: "Scene.s.Token.wt" }] } });
+  const damaged = buildDnd5eCandidates(wizardContext);
+  assert.ok(reactionOf(damaged, "Hellish Rebuke").liveTrigger, "damage is Hellish Rebuke's trigger");
+  assert.equal(reactionOf(damaged, "Hellish Rebuke").preferredTarget?.name, "Orc");
+  assert.match(reactionOf(damaged, "Uncanny Dodge").reason, /Halves Orc's 12 damage/);
+
+  // A spell cast by an enemy within 60 feet is Counterspell's trigger; a later turn forgets it.
+  clearDnd5eReactionTriggers();
+  recordDnd5eReactionTrigger({ type: "usage", speaker: { token: "o1", alias: "Orc" }, item: { name: "Fireball", type: "spell", system: { level: 3 } }, system: { item: { type: "spell" }, level: 3 } });
+  assert.match(reactionOf(buildDnd5eCandidates(wizardContext), "Counterspell").reason, /Orc is casting Fireball \(level 3\)/);
+  globalThis.game.combat = { id: "c1", round: 2, turn: 1, started: true };
+  assert.ok(!reactionOf(buildDnd5eCandidates(wizardContext), "Counterspell").liveTrigger, "triggers last only for the turn they happened in");
+  clearDnd5eReactionTriggers();
+
+  // Tracking: a reaction card spends the reaction, and so does an action used off-turn.
+  const wizardCombatant = { id: "cw", tokenId: "wt", actorId: "w1", flags: {}, actor: {} };
+  const orcCombatant = { id: "co", tokenId: "o1", actorId: "raider-actor", flags: {}, actor: {} };
+  const trackingCombat = { id: "c1", started: true, round: 2, turn: 0, combatant: orcCombatant, combatants: [orcCombatant, wizardCombatant], turns: [orcCombatant, wizardCombatant] };
+  const reactionUsage = (activation, token) => ({ type: "usage", speaker: { token }, system: { activation: { type: activation }, activity: { type: "utility" }, item: { name: "Shield", type: "spell" } } });
+  assert.equal(reactionCardSpend(reactionUsage("reaction", "wt"), trackingCombat)?.combatant.id, "cw", "Shield from the sheet spends the wizard's reaction");
+  assert.equal(reactionCardSpend(reactionUsage("action", "wt"), trackingCombat)?.combatant.id, "cw", "an off-turn attack is an opportunity attack or a readied action");
+  assert.equal(reactionCardSpend(reactionUsage("action", "o1"), trackingCombat), null, "the raider's own turn action isn't a reaction");
+  assert.equal(reactionCardSpend(reactionUsage("bonus", "wt"), trackingCombat), null);
+  delete globalThis.game.combat;
 
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };

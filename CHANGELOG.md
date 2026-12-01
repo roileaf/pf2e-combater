@@ -20,12 +20,18 @@
     - **Points:** a 2-point action needs 2 points left.
     - **Attacks:** a feature that only makes an attack, like Tail Attack, posts the feature (spending the points), then rolls that weapon's attack.
     - **Undo and your turn:** undo gives the points back. Using one on another creature's turn doesn't touch that creature's actions.
+  - **Reactions:**
+    - **Hold your reaction:** the plan shows the reaction worth holding this round and why, for example "Shield: +5 AC when an attack hits (Orc can reach you)". Its "+" adds it to uncounted actions, to run when the trigger happens.
+    - **Reaction now:** when an attack on you, damage you take, or an enemy's spell is posted to chat, the card says what the reaction does right now. Shield shows "Turns Orc's hit (15 vs AC 11) into a miss" only when the total falls inside its +5; a miss, a critical hit or a total that beats it anyway ranks it low.
+    - **Kinds it reads:** AC reactions (Shield, Parry, Defensive Duelist), Uncanny Dodge, damage reactions like Hellish Rebuke (aimed at whoever damaged you), Counterspell and Absorb Elements.
+    - **Opportunity Attack:** every creature gets one in the Reaction tab, with its best equipped melee weapon.
+    - **Tracking:** a reaction used from the sheet spends the reaction, and so does an action used outside the creature's own turn (an opportunity attack, or a readied action).
   - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches.
   - **Fixes on 5e:**
     - **Ready:** costs one action (it was two, the PF2e cost).
     - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
     - **Light:** targeting an object, it no longer counts as a debuff.
-  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, reactions in plans (Shield, Uncanny Dodge), and automatic legendary action suggestions at the end of each turn (they are listed, scored, in the Legendary tab).
+  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, and automatic legendary action suggestions at the end of each turn (they are listed, scored, in the Legendary tab).
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed

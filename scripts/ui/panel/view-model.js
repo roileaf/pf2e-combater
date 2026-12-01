@@ -17,6 +17,8 @@ import { attacksTowardMap, isAttackAction, mapPenalty } from "../../engine/plann
 import { isPressAction } from "../../engine/planner/rules.js";
 import { rkWarningLabel, rkWarningsForStep } from "../../engine/scoring/rk-warnings.js";
 import { t } from "../../i18n.js";
+import { bestDnd5eReaction } from "../../systems/dnd5e/reactions.js";
+import { reactionUsed } from "../../state/turn-controls.js";
 import { distanceFromCenterToTarget } from "../../readers/action/reach.js";
 import {
   mergeMovementOptions,
@@ -1160,6 +1162,30 @@ export function groupDraftSteps(steps) {
   return grouped;
 }
 
+// D&D 5e: the reaction worth holding this round, or using now when its trigger just happened.
+export function heldReactionView(builder, { readonly = false } = {}) {
+  if (!isDnd5e() || !builder?.tabs?.reaction) return null;
+  const tracker = builder.context?.actionTracker;
+  if (tracker && Number(tracker.budget?.reactions ?? 1) <= 0) return null;
+  // Spent off-turn (Shield from the sheet, an Opportunity Attack): nothing left to hold.
+  const combatant = builder.context?.combatant;
+  if (combatant && reactionUsed(globalThis.game?.combat?.combatants?.get?.(combatant.id) ?? combatant)) return null;
+  const best = bestDnd5eReaction(builder.tabs.reaction.all ?? []);
+  if (!best) return null;
+  const live = best.liveTrigger === true;
+  return {
+    key: best.key,
+    name: best.name,
+    img: best.img ?? "",
+    glyph: actionGlyphIcon("reaction"),
+    reason: best.reason ?? "",
+    live,
+    canAdd: !readonly,
+    title: live ? t("Dnd5e.ReactionNowTitle", "Reaction now") : t("Dnd5e.ReactionHoldTitle", "Hold your reaction"),
+    addTooltip: t("Dnd5e.ReactionAddTooltip", "Add to uncounted actions, then run it when its trigger happens."),
+  };
+}
+
 export function decorateBuilder(builder, activeTab, searchQuery = "", { sustainedSpells = [], awaitingGm = null, movementOptions = [], weaponOptions = [] } = {}) {
   if (!builder) return null;
   const draftReadonly = builder.draft?.readonly === true;
@@ -1232,6 +1258,7 @@ export function decorateBuilder(builder, activeTab, searchQuery = "", { sustaine
       confidenceClass: draftSteps.length ? "medium" : "low",
       warnings: [...new Set(draftSteps.map((step) => step.warning).filter(Boolean))],
     },
+    heldReaction: heldReactionView(builder, { readonly: draftReadonly }),
     sustainedSpells: {
       hasEntries: sustainedEntries.length > 0,
       entries: sustainedEntries,
