@@ -3,8 +3,15 @@
 // flags.sf2e, registers settings under "sf2e", serves assets from systems/sf2e and names a few
 // compendium packs differently (the item ids inside them are the same).
 
+//
+// D&D 5e (dnd5e) is a separate rules family: its own action economy (action, bonus action, reaction,
+// movement in feet), its own item activities and its own execution. Code that reads PF2e documents or
+// PF2e rules asks isPf2eFamily() first; dnd5e-only code lives under scripts/systems/dnd5e.
+
 export const PF2E_SYSTEM_ID = "pf2e";
-export const SUPPORTED_SYSTEM_IDS = ["pf2e", "sf2e"];
+export const DND5E_SYSTEM_ID = "dnd5e";
+export const PF2E_FAMILY_SYSTEM_IDS = ["pf2e", "sf2e"];
+export const SUPPORTED_SYSTEM_IDS = [...PF2E_FAMILY_SYSTEM_IDS, DND5E_SYSTEM_ID];
 
 export function systemId() {
   return globalThis.game?.system?.id ?? PF2E_SYSTEM_ID;
@@ -12,6 +19,47 @@ export function systemId() {
 
 export function isSupportedSystem(id = systemId()) {
   return SUPPORTED_SYSTEM_IDS.includes(id);
+}
+
+// "pf2e" for PF2e and SF2e, "dnd5e" for D&D 5e.
+export function systemFamily(id = systemId()) {
+  return id === DND5E_SYSTEM_ID ? DND5E_SYSTEM_ID : PF2E_SYSTEM_ID;
+}
+
+export function isPf2eFamily(id = systemId()) {
+  return systemFamily(id) === PF2E_SYSTEM_ID;
+}
+
+export function isDnd5e(id = systemId()) {
+  return systemFamily(id) === DND5E_SYSTEM_ID;
+}
+
+// The name the module shows: the package is "PF2e Combater"; a D&D 5e world just says "Combater".
+export const PACKAGE_TITLE = "PF2e Combater";
+export const DND5E_TITLE = "Combater";
+
+export function moduleTitle(id = systemId()) {
+  return isDnd5e(id) ? DND5E_TITLE : PACKAGE_TITLE;
+}
+
+export function brandedText(text, id = systemId()) {
+  return isDnd5e(id) ? String(text).replaceAll(PACKAGE_TITLE, DND5E_TITLE) : text;
+}
+
+// Rewrites the module's loaded strings (settings, keybinding, templates) for a 5e world.
+export function brandTranslations(translations, namespace, id = systemId()) {
+  if (!isDnd5e(id) || !translations?.[namespace]) return 0;
+  let changed = 0;
+  const walk = (node) => {
+    for (const [key, value] of Object.entries(node)) {
+      if (typeof value === "string" && value.includes(PACKAGE_TITLE)) {
+        node[key] = brandedText(value, id);
+        changed += 1;
+      } else if (value && typeof value === "object") walk(value);
+    }
+  };
+  walk(translations[namespace]);
+  return changed;
 }
 
 const EMPTY = Object.freeze({});

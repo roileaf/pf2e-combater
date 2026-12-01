@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { compendiumUuid, isSupportedSystem, systemAsset, systemFlags, systemSettingKey } from "../../system.js";
+import { compendiumUuid, isDnd5e, isPf2eFamily, isSupportedSystem, systemAsset, systemFamily, systemFlags, systemSettingKey } from "../../system.js";
 import { GENERIC_ACTIONS } from "../../catalog/generic-actions.js";
 import { aidEffectUuid } from "../execution/prepare-to-aid.js";
 import { observedIntelFact } from "../../rules/observed-intel.js";
@@ -19,7 +19,13 @@ try {
   // Starfinder 2e: own flag scope, assets, setting namespace and pack names; same item ids.
   globalThis.game = { system: { id: "sf2e" } };
   assert.equal(isSupportedSystem(), true);
-  assert.equal(isSupportedSystem("dnd5e"), false);
+  assert.equal(isSupportedSystem("dnd5e"), true, "D&D 5e is supported");
+  assert.equal(isSupportedSystem("daggerheart"), false);
+  assert.equal(systemFamily(), "pf2e", "SF2e runs PF2e rules");
+  assert.equal(isPf2eFamily(), true);
+  assert.equal(isDnd5e(), false);
+  assert.equal(systemFamily("dnd5e"), "dnd5e");
+  assert.equal(isPf2eFamily("dnd5e"), false);
   assert.equal(raiseAShield.uuid, "Compendium.sf2e.actions.Item.xjGwis0uaC2305pm", "generic actions open SF2e's action pack");
   assert.equal(stand.uuid, "Compendium.sf2e.conditions.Item.j91X7x0XSomq8d60", "condition overrides open SF2e's conditions pack");
   assert.equal({ ...raiseAShield }.uuid, raiseAShield.uuid, "spread copies keep the uuid");

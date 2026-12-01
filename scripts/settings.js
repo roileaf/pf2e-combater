@@ -1,4 +1,5 @@
 import { MODULE_ID } from "./constants.js";
+import { isDnd5e } from "./system.js";
 
 const SETTINGS = {
   autoOpen: "autoOpen",
@@ -20,6 +21,7 @@ const SETTINGS = {
   showDebugTab: "showDebugTab",
   disableForPlayers: "disableForPlayers",
   flankingSizeRule: "flankingSizeRule",
+  dnd5eFlanking: "dnd5eFlanking",
   raisePcShieldsWhenDefending: "raisePcShieldsWhenDefending",
   enrageBarbariansAtCombatStart: "enrageBarbariansAtCombatStart",
   learnObservedIntel: "learnObservedIntel",
@@ -340,10 +342,25 @@ export function registerSettings({ decorateFlankingFormGroup, minimalPartsMenu }
     name: "PF2E_COMBATER.Settings.FlankingSizeRule.Name",
     hint: "PF2E_COMBATER.Settings.FlankingSizeRule.Hint",
     scope: "world",
-    config: true,
+    // PF2e's flanking sizes; D&D 5e has its own optional flanking rule below.
+    config: !isDnd5e(),
     type: flankingType,
     choices: flankingChoices,
     default: "raw",
+  });
+  // D&D 5e flanking is an optional rule (DMG): off, advantage, or the common +2 variant.
+  game.settings.register(MODULE_ID, SETTINGS.dnd5eFlanking, {
+    name: "PF2E_COMBATER.Settings.Dnd5eFlanking.Name",
+    hint: "PF2E_COMBATER.Settings.Dnd5eFlanking.Hint",
+    scope: "world",
+    config: isDnd5e(),
+    type: String,
+    choices: {
+      off: "PF2E_COMBATER.Settings.Dnd5eFlanking.Choices.Off",
+      advantage: "PF2E_COMBATER.Settings.Dnd5eFlanking.Choices.Advantage",
+      bonus: "PF2E_COMBATER.Settings.Dnd5eFlanking.Choices.Bonus",
+    },
+    default: "off",
   });
   game.settings.register(MODULE_ID, SETTINGS.raisePcShieldsWhenDefending, {
     name: "PF2E_COMBATER.Settings.RaisePcShieldsWhenDefending.Name",

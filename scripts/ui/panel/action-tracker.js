@@ -1,4 +1,5 @@
 import { systemAsset } from "../../system.js";
+import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { adjustTrackedActions, setQuickenedAllowance } from "../../state/action-tracker.js";
 import { reactionUsed, turnIdentity } from "../../state/turn-controls.js";
 import { awaitingFirstTurn, reactionBlock } from "../../rules/reaction-block.js";
@@ -91,10 +92,64 @@ export function trackerReactionView(context) {
   };
 }
 
+// Legendary action points (for creatures that have them), spent between other creatures' turns.
+function legendaryView(actor) {
+  const max = Number(actor?.system?.resources?.legact?.max) || 0;
+  if (!max) return null;
+  const left = legendaryPointsLeft(actor);
+  return {
+    left, max,
+    label: t("Dnd5e.LegendaryChip", "Legendary {left}/{max}", { left, max }),
+    hint: t("Dnd5e.LegendaryHint", "Legendary action points. Spend them at the end of other creatures' turns; they come back when this creature's turn ends."),
+  };
+}
+
+// D&D 5e: an action pip, a bonus action pip, the reaction glyph and the feet of movement left.
+function dnd5eTrackerView(context, tracker) {
+  const { budget, pool } = tracker;
+  const forecast = tracker.forecast === true;
+  const actor = context.actor?.document ?? context.combatant?.actor;
+  const editable = !forecast && (globalThis.game?.user?.isGM === true || actor?.isOwner === true);
+  const glyphControls = editable && globalThis.game?.user?.isGM === true;
+  const actionLabel = t("Dnd5e.Action", "Action");
+  const bonusLabel = t("Dnd5e.BonusAction", "Bonus action");
+  return {
+    visible: true, editable, forecast, glyphControls, conditionIcons: [], dnd5e: true,
+    label: forecast ? t("ActionTracker.NextTurn", "Next turn") : t("ActionTracker.Label", "Actions left"),
+    countLabel: `${budget.normalActions}/${pool.normalActions}`,
+    normal: budget.normalActions,
+    total: pool.normalActions,
+    pips: [
+      ...Array.from({ length: pool.normalActions }, (_, index) => ({ slot: "normal", glyph: "A", title: actionLabel, spent: index >= budget.normalActions })),
+      ...Array.from({ length: pool.bonusActions ?? 0 }, (_, index) => ({ slot: "bonus", glyph: "B", bonus: true, title: bonusLabel, spent: index >= (budget.bonusActions ?? 0) })),
+    ],
+    canSpend: editable && budget.normalActions > 0,
+    canRefund: editable && budget.normalActions < pool.normalActions,
+    canSpendBonus: editable && (budget.bonusActions ?? 0) > 0,
+    canRefundBonus: editable && (budget.bonusActions ?? 0) < (pool.bonusActions ?? 0),
+    legendary: legendaryView(actor),
+    movement: {
+      left: budget.movementFeet ?? 0,
+      total: pool.movementFeet ?? 0,
+      label: t("Dnd5e.FeetLeft", "{left} / {total} ft", { left: budget.movementFeet ?? 0, total: pool.movementFeet ?? 0 }),
+      hint: t("Dnd5e.MovementHint", "Movement left this turn. Dash adds your speed again."),
+    },
+    quickened: false, quickenedPending: false, conditions: "", pendingConditions: "",
+    hint: forecast
+      ? t("Dnd5e.ForecastHint", "Expected at the start of your next turn: one action, one bonus action, one reaction and your speed.")
+      : t("Dnd5e.TrackerHint", "Tracks this turn's action, bonus action, reaction and movement from chat cards, completed steps and token moves."),
+    reaction: trackerReactionView(context),
+    pipsHint: t("Dnd5e.PipsHint", "Click: spend · Right-click: refund"),
+    spendLabel: t("ActionTracker.Spend", "Spend one action"),
+    refundLabel: t("ActionTracker.Refund", "Refund one action"),
+  };
+}
+
 export function actionTrackerView(context) {
   const tracker = context?.actionTracker;
   if (!tracker) return { visible: false };
   const { budget, pool } = tracker;
+  if (pool?.economy === "dnd5e") return dnd5eTrackerView(context, tracker);
   const forecast = tracker.forecast === true;
   const actor = context.actor?.document ?? context.combatant?.actor;
   const editable = !forecast && (globalThis.game?.user?.isGM === true || actor?.isOwner === true);
@@ -198,13 +253,16 @@ export function activateActionTrackerBindings(panel, element) {
     const view = actionTrackerView(panel._context);
     if (!view.glyphControls) return;
     const quickened = Boolean(event.target.closest?.(".combater-pip.is-quickened"));
-    const allowed = quickened
-      ? (amount > 0 ? view.canSpendQuickened : view.canRefundQuickened)
-      : (amount > 0 ? view.canSpend : view.canRefund);
+    const bonus = Boolean(event.target.closest?.(".combater-pip.is-bonus"));
+    const allowed = bonus
+      ? (amount > 0 ? view.canSpendBonus : view.canRefundBonus)
+      : quickened
+        ? (amount > 0 ? view.canSpendQuickened : view.canRefundQuickened)
+        : (amount > 0 ? view.canSpend : view.canRefund);
     if (!allowed || pips.dataset.busy) return;
     pips.dataset.busy = "1";
     try {
-      await adjustTrackedActions(panel._context, quickened ? "quickened" : "normal", amount);
+      await adjustTrackedActions(panel._context, bonus ? "bonus" : quickened ? "quickened" : "normal", amount);
       await panel.refresh("chat-actions");
     } catch (error) {
       globalThis.ui?.notifications?.error?.(error.message);

@@ -1,4 +1,6 @@
 import { slugify as normalizeSlug } from "./text.js";
+import { isDnd5e } from "../../system.js";
+import { dnd5eBudget, dnd5eTurnPool } from "../../systems/dnd5e/economy.js";
 
 const BASE_ACTIONS = 3;
 
@@ -51,6 +53,7 @@ function spentNormalActions(context) {
 }
 
 export function turnActionPool(profile = {}) {
+  if (isDnd5e()) return dnd5eTurnPool(profile);
   const slowed = profileStateValue(profile, "slowed");
   const stunned = profileStateValue(profile, "stunned");
   const quickened = profileStateValue(profile, "quickened");
@@ -73,6 +76,7 @@ export function turnActionPool(profile = {}) {
 
 export function actionBudget(context) {
   const pool = context?.turnActionPool ?? turnActionPool(context?.profile ?? context?.actor?.profile ?? {});
+  if (pool.economy === "dnd5e") return dnd5eBudget(pool, context?.actionsSpent ?? {});
   const spent = spentNormalActions(context);
   const quickenedSpent = Math.max(0, Number(context?.actionsSpent?.quickened) || 0);
   const normalActions = Math.max(0, pool.normalActions - spent);
@@ -82,6 +86,7 @@ export function actionBudget(context) {
 
 export function quickenedEligible(action, cost, context = {}) {
   if (Number(cost) !== 1) return false;
+  if (context?.turnActionPool?.economy === "dnd5e") return false;
   const allowed = context.quickenedAllowed ?? ["strike", "stride"];
   const slug = action?.source === "strike" ? "strike" : action?.slug;
   return allowed.includes(slug);

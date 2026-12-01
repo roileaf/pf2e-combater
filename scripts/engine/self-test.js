@@ -9,6 +9,7 @@ import "./self-test/refresh-token-hot-path.test.js";
 
 await import("./self-test/recall-knowledge.test.js");
 await import("./self-test/system-scope.test.js");
+await import("./self-test/dnd5e.test.js");
 await import("./self-test/sf2e-mechanics.test.js");
 await import("./self-test/cone-origin.test.js");
 await import("./self-test/sf2e-soldier.test.js");

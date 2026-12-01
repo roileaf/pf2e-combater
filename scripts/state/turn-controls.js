@@ -1,3 +1,4 @@
+import { isDnd5e } from "../system.js";
 import { systemId } from "../system.js";
 import { MODULE_ID } from "../constants.js";
 import { collectionValues } from "../foundry-data.js";
@@ -8,10 +9,17 @@ import { isSocketReady, requestTurnControl } from "../socket.js";
 import { awaitingFirstTurn } from "../rules/reaction-block.js";
 import { guarderReactionPool, guarderReactionsLeft } from "../integrations/guarder.js";
 import { reactionsBeforeFirstTurn } from "../settings.js";
+import { readDnd5eChatAction } from "../systems/dnd5e/tracker.js";
+import { REACTION_COST } from "../systems/dnd5e/economy.js";
 
 export const DELAY_FLAG = "delayedTurn";
 export const READY_FLAG = "readiedAction";
 export const READY_COST = 2;
+
+// Ready is a 2-action activity in PF2e and a single action in D&D 5e.
+export function readyCost() {
+  return isDnd5e() ? 1 : READY_COST;
+}
 export const REACTION_FLAG = "reactionUsed";
 export const REACTION_CHECKER_ID = "pf2e-reaction";
 export const SUNDRY_ID = "sundry";
@@ -89,7 +97,9 @@ function externalReactionTracking() {
 export function reactionCardSpend(message, combat = globalThis.game?.combat) {
   if (!combat?.started || !message) return null;
   const ownNote = message.flags?.[MODULE_ID]?.reactionUse === true;
-  if (!ownNote) {
+  if (!ownNote && isDnd5e()) {
+    if (!dnd5eReactionCard(message, combat)) return null;
+  } else if (!ownNote) {
     if (message.isRoll || externalReactionTracking()) return null;
     let item;
     try { item = message.item; } catch (_error) { /* A deleted origin is not a reaction. */ }
@@ -105,6 +115,19 @@ export function reactionCardSpend(message, combat = globalThis.game?.combat) {
   // No reaction yet before its first turn (when the GM runs it that way): nothing to spend.
   if (awaitingFirstTurn(combatant, combat, { reactionsBeforeFirstTurn: reactionsBeforeFirstTurn() })) return null;
   return { combat, combatant };
+}
+
+// D&D 5e: a usage card for a reaction spends it; so does an action used outside the creature's own
+// turn (an Opportunity Attack, or the action it readied).
+function dnd5eReactionCard(message, combat) {
+  const spend = readDnd5eChatAction(message);
+  if (!spend) return false;
+  if (spend.cost === REACTION_COST) return true;
+  if (spend.cost !== 1) return false;
+  const active = combat?.combatant;
+  const tokenId = message.speaker?.token ?? null;
+  const actorId = message.speaker?.actor ?? null;
+  return Boolean(active) && !((tokenId && active.tokenId === tokenId) || (!tokenId && actorId && active.actorId === actorId));
 }
 
 // Spends the creature's reaction: our own marker, plus PF2e Reaction Checker's
@@ -194,8 +217,10 @@ export function readyUnavailableReason(combat) {
   if (blocker) return t("TurnControls.CannotReady", "{condition} prevents Ready.", { condition: blocker });
   const context = trackedActionContext({ combat, combatant: active, actor: active.actor }, { combat });
   if (!context.actionTracker) return t("TurnControls.TrackerRequired", "Wait for the turn's action tracker to initialize.");
-  if (actionBudget(context).normalActions < READY_COST) {
-    return t("TurnControls.ReadyNeedsActions", "Ready needs 2 actions remaining.");
+  if (actionBudget(context).normalActions < readyCost()) {
+    return isDnd5e()
+      ? t("Dnd5e.ReadyNeedsAction", "Ready needs your action.")
+      : t("TurnControls.ReadyNeedsActions", "Ready needs 2 actions remaining.");
   }
   return "";
 }

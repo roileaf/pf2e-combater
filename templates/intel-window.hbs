@@ -68,7 +68,7 @@
                 >{{progressLabel}}</span>
                 <span class="combater-intel-meter" aria-hidden="true"><span data-intel-meter style="width: {{progressPercent}}%"></span></span>
               </div>
-              {{#if ../editable}}
+              {{#if (and ../editable showRevealModes)}}
                 <div class="combater-intel-reveal-switch" role="radiogroup" aria-label="{{revealStyleLabel}}" data-tooltip="{{revealStyleLabel}}">
                   {{#each revealModeOptions}}
                     <label class="combater-intel-reveal-option {{#if checked}}is-selected{{/if}}" data-tooltip="{{hint}}">

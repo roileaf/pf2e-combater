@@ -10,6 +10,7 @@ import { revertSlot } from "../revert/spell-slot.js";
 import { t } from "../../i18n.js";
 import { revertNpcReloadState } from "../npc-reload-state.js";
 import { refundTrackedExecution } from "../../state/action-tracker.js";
+import { revertDnd5eResources } from "../../systems/dnd5e/execution.js";
 
 async function applyRevertOp(op, scope) {
   switch (op?.kind) {
@@ -39,6 +40,8 @@ async function applyRevertOp(op, scope) {
       return revertSlot(op, scope);
     case "attunement":
       return revertAttunement(op);
+    case "dnd5e-resources":
+      return revertDnd5eResources(op, scope);
     default:
       return undefined;
   }

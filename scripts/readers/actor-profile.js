@@ -2,6 +2,7 @@ import { readCombatState } from "../rules/combat-state.js";
 import { KNOWN_SUBCLASS_SLUGS, SUBCLASS_TAGS } from "../rules/class-tactics-data/index.js";
 import { actorConditions, actorItems, collectionValues, systemValue, traitSlugs } from "../foundry-data.js";
 import { pf2eRuntime } from "../runtime/pf2e-runtime.js";
+import { isDnd5e } from "../system.js";
 
 const ABILITY_SLUGS = ["str", "dex", "con", "int", "wis", "cha"];
 
@@ -67,6 +68,11 @@ export function readActorSpeed(actor) {
   // Prepared PF2e actors expose land Speed under movement.speeds.land or system.movement.speeds.land;
   // the older/compendium shape uses system.attributes.speed.
   const realActor = actor?.document ?? actor;
+  // D&D 5e: system.attributes.movement.walk (prepared; includes conditions like Grappled -> 0).
+  const dnd5eMovement = realActor?.system?.attributes?.movement;
+  if (isDnd5e() && dnd5eMovement) {
+    return numericValue(dnd5eMovement.walk ?? dnd5eMovement.speeds?.walk, 30);
+  }
   const land = realActor?.movement?.speeds?.land ?? realActor?.system?.movement?.speeds?.land;
   const fromMovement = numericValue(land?.value ?? land?.total ?? land?.base, null);
   if (fromMovement !== null) return fromMovement;
@@ -432,6 +438,17 @@ function conditionValue(condition) {
 }
 
 export function readConditions(actor) {
+  // D&D 5e conditions are status effects; exhaustion carries a level.
+  if (isDnd5e() && actor?.statuses instanceof Set) {
+    const slugs = [...actor.statuses].map((status) => String(status).toLowerCase());
+    const values = Object.fromEntries(slugs.map((slug) => [slug, null]));
+    const exhaustion = numericValue(actor.system?.attributes?.exhaustion, 0);
+    if (exhaustion > 0) {
+      values.exhaustion = exhaustion;
+      if (!slugs.includes("exhaustion")) slugs.push("exhaustion");
+    }
+    return { slugs, values };
+  }
   const values = {};
   // Who applied a grab: PF2e records the grabber as the condition's origin actor.
   const origins = {};

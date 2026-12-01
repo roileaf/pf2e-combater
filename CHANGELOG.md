@@ -1,5 +1,54 @@
 # Changelog
 
+## [3.0.0]
+
+### Added
+
+- **D&D 5e support.** Combater now runs on the D&D 5e system (dnd5e 5.0+). It is still early: report what plays wrong. The wiki has a new [D&D 5e](https://github.com/roileaf/pf2e-combater/wiki/D%26D-5e) page.
+  - **Tracker:** follows the 5e turn. You get one action, one bonus action, one reaction, and movement in feet; Dash adds your speed again. Chat cards, steps Combater runs and token moves all count, including things used straight from the sheet.
+  - **Planner:** reads weapon attacks, spells, features and magic consumables from their activities. Unprepared spells, spent slots and used-up features show as unavailable.
+  - **Auto-fill:** plans one action plus free movement. When something is worth it, the bonus action is added too, for example Guiding Bolt then Healing Word on a hurt ally.
+  - **Scoring:** uses chance to hit against AC, the chance a target fails its save, and average damage or healing.
+  - **Running steps:** goes through the system's own activity use, so slots, uses, templates and chat cards (and midi-qol, if you use it) behave as from the sheet. Spells are cast from the lowest slot that works; Shift-click opens the cast dialog to upcast. Undo restores the slots and uses a step spent and deletes its card.
+  - **Extra Attack and Multiattack:** an Attack step makes all its attacks. A fighter with Extra Attack swings twice. A monster's Multiattack is read from its text, for example "one with its bite and two with its claws", and becomes one step that makes each attack, using only the first option when the text offers alternatives. Undo removes every card and restores ammunition. Attacks clicked on the sheet are grouped the same way: both Extra Attack swings, or a Multiattack card and the attacks it lists, cost one action.
+  - **Opportunity attacks:**
+    - **Moving away:** a planned Move that leaves an enemy's reach says who will get an opportunity attack, and the plan pays that enemy's expected damage. Enemies that can't react (incapacitated, reaction used) don't count.
+    - **Disengage:** a Move after Disengage is free. A bonus action Disengage (Cunning Action, Nimble Escape) is slotted in front of the move when it's worth more than the bonus action it replaces.
+  - **Recharge abilities:** Fire Breath and the like are preferred while charged. When spent, they wait for dnd5e's own recharge roll at the start of the creature's turn.
+  - **Legendary actions:**
+    - **Where to find them:** a Legendary tab in Browse, and a "Legendary 3/3" points counter in the tracker.
+    - **Points:** a 2-point action needs 2 points left.
+    - **Attacks:** a feature that only makes an attack, like Tail Attack, posts the feature (spending the points), then rolls that weapon's attack.
+    - **Undo and your turn:** undo gives the points back. Using one on another creature's turn doesn't touch that creature's actions.
+    - **Suggestions:** when a turn ends, the GM gets a notice for each legendary creature with points left, naming its best legendary action, for example "Adult Red Dragon (3/3 legendary): Tail Attack. 95% to hit Zanna, about 17 damage." The creature's panel shows the same suggestion while someone else acts; its "+" adds it to uncounted actions, already aimed at the suggested target.
+  - **Reactions:**
+    - **Hold your reaction:** the plan shows the reaction worth holding this round and why, for example "Shield: +5 AC when an attack hits (Orc can reach you)". Its "+" adds it to uncounted actions, to run when the trigger happens.
+    - **Reaction now:** when an attack on you, damage you take, or an enemy's spell is posted to chat, the card says what the reaction does right now. Shield shows "Turns Orc's hit (15 vs AC 11) into a miss" only when the total falls inside its +5; a miss, a critical hit or a total that beats it anyway ranks it low.
+    - **Kinds it reads:** AC reactions (Shield, Parry, Defensive Duelist), Uncanny Dodge, damage reactions like Hellish Rebuke (aimed at whoever damaged you), Counterspell and Absorb Elements.
+    - **Opportunity Attack:** every creature gets one in the Reaction tab, with its best equipped melee weapon.
+    - **Tracking:** a reaction used from the sheet spends the reaction, and so does an action used outside the creature's own turn (an opportunity attack, or a readied action).
+  - **Tactic profiles:**
+    - **Roles from the sheet:** the Auto role and temperament now read 5e sheets. Characters go by class and their best equipped weapon, then what their spells do: a barbarian is a Melee Striker, a cleric a Healer, a bard a Buffer.
+    - **Monsters:** read by CR against the party's levels, their attacks and a few signature traits. Legendary actions make a Boss, goblins against level 3 heroes are Minions, Nimble Escape makes an Opportunist, Aggressive or Rage a Berserker, and Parry a Defender. A badly hurt creature turns Cautious or Coward.
+    - **What the profile changes:** role and temperament weigh actions and targets on 5e as they do in PF2e, and the tactic window works as before.
+    - **Class features with timing:** Rage is taken first in a fight and never twice; Hunter's Mark and Hex mark a target once; Bardic Inspiration goes to an ally in range. Rage and marks come before the attacks they boost. A Rage or mark posted earlier in the encounter counts as active even when dnd5e didn't apply its effect.
+  - **Flanking (optional rule):**
+    - **Setting:** a world setting, "D&D 5e: Flanking": Off (the default), Advantage (the DMG rule), or +2 to hit. The PF2e flanking-size setting is hidden on 5e.
+    - **Planning:** melee attacks against an enemy an ally flanks from the opposite side are priced with the edge, and the reason says so, for example "Flanking Orc with Krusk: advantage." A "Move to flank" step offers the square opposite the ally, so Auto-fill plans "Move to flank Orc, then Longsword" (88% to hit instead of 65%). Incapacitated allies don't flank.
+    - **The roll:** a melee attack roll at a flanked target gets advantage (or +2) through dnd5e's own roll, whether it comes from Combater, the sheet or the chat card.
+  - **Intel:**
+    - **The Intel window and Known Creatures** now work on 5e, read from the dnd5e sheet: identity, type and size, AC and the six saves ("AC & Saves"), passive Perception, senses, skills, languages, vulnerabilities, resistances, damage and condition immunities, attacks, actions and traits. Revealing facts, per-character knowledge and GM notes work as in PF2e.
+    - **Player plans use only what the party knows.** An unknown AC or save is assumed typical for the creature's challenge: its CR once identified, otherwise the party's level.
+    - **Damage defenses count:** vulnerability doubles a step's expected damage, resistance halves it, immunity zeroes it, and the reason says so ("Skeleton is vulnerable to bludgeoning: double damage."). The GM's plans read the sheet; players' plans read the revealed facts.
+    - **Study (2024 rules)** is the 5e Recall Knowledge: an action that rolls the knowledge skill for the creature's type (Arcana, History, Nature or Religion) against DC 10 + CR and posts how it went; the GM reveals what was learned in Intel. It's worth planning when a creature is mostly unknown and the character is good at the skill. Undo removes the roll and the card.
+  - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches.
+  - **Naming:** in a 5e world the panel, keybinding, settings and notices say "Combater" (the package keeps its PF2e Combater title). The Intel window drops the PF2e-only parts there: Recall Knowledge wording, the Bands reveal style and attempt resets.
+  - **Fixes on 5e:**
+    - **Ready:** costs one action (it was two, the PF2e cost).
+    - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
+    - **Light:** targeting an object, it no longer counts as a debuff.
+    - **Attack shown as an Opportunity Attack:** an attack planned against an enemy out of reach could show in the plan as the Opportunity Attack made with the same weapon.
+
 ## [2.11.5]
 
 ### Added

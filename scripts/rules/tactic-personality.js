@@ -2,6 +2,8 @@ import { MODULE_ID } from "../constants.js";
 import { actorItems, collectionValues, systemValue, traitSlugs } from "../foundry-data.js";
 import { t } from "../i18n.js";
 import { pf2eRuntime } from "../runtime/pf2e-runtime.js";
+import { isDnd5e } from "../system.js";
+import { inferDnd5eTacticScores } from "../systems/dnd5e/tactics.js";
 
 export const TACTIC_PERSONALITY_FLAG = "tacticPersonality";
 export const TACTIC_PERSONALITY_OVERRIDE_FLAG = "tacticPersonalityOverride";
@@ -622,6 +624,7 @@ function classifyPlayerSpell(spell) {
 }
 
 export function computePlayerTacticPersonality(context, actor) {
+  if (isDnd5e()) return computeDnd5eTacticPersonality(context, actor, false);
   const scores = scoreBag();
   for (const [role, amount] of Object.entries(CLASS_ROLE_PRIORS[actorClassSlug(actor, context)] ?? {})) addScore(scores, "role", role, amount);
 
@@ -677,10 +680,25 @@ export function computePlayerTacticPersonality(context, actor) {
   };
 }
 
+// D&D 5e sheets have no PF2e strikes or traits: the 5e reader scores them, the same picks apply.
+function computeDnd5eTacticPersonality(context, actor, npc) {
+  const scores = scoreBag();
+  const raw = inferDnd5eTacticScores(context, actor);
+  for (const group of ["role", "temperament"]) {
+    for (const [key, amount] of Object.entries(raw[group] ?? {})) addScore(scores, group, key, amount);
+  }
+  return {
+    role: bestAllowedScoredKey(scores.role, AUTO_ROLE_MIN_SCORE, npc ? NPC_TACTIC_ROLE_ID_SET : PLAYER_TACTIC_ROLE_ID_SET),
+    temperament: npc ? bestScoredKey(scores.temperament, AUTO_TEMPERAMENT_MIN_SCORE) : "auto",
+    scores: scores.role,
+  };
+}
+
 function computeInferTacticPersonality(context) {
   const actor = actorDocument(context);
   if (!actor) return { role: "auto", temperament: "auto" };
   const npc = actorType(context) === "npc";
+  if (isDnd5e()) return computeDnd5eTacticPersonality(context, actor, npc);
   if (!npc) return computePlayerTacticPersonality(context, actor);
   const scores = scoreBag();
   const level = actorLevel(actor);
@@ -898,7 +916,7 @@ export function actionCategories(action, explicitRole) {
   // Strike-like: a Strike, or anything built on one (Stride -> Strike, Power Attack, Hunted Shot,
   // Stride Away -> Bow). Melee or ranged comes from the weapon it uses, never from a targeting
   // range: a 30 ft Demoralize isn't a ranged attack and a reach-15 Jaws is still melee.
-  const strikeLike = !spell && (source === "strike" || profile.includesStrike === true || profile.multiStrike === true
+  const strikeLike = !spell && (source === "strike" || action?.category === "strike" || profile.includesStrike === true || profile.multiStrike === true
     || profile.requiresBackingStrike === true || role === "multiattack");
   const weapon = backingWeapon(action);
   const filter = String(profile.backingStrikeFilter ?? "");

@@ -41,6 +41,8 @@ import { t } from "../../i18n.js";
 import { preparePlannedSummon, validateSummonPlan } from "../../integrations/summons-assistant.js";
 import { HAZARD_DISABLE_EXECUTABLE, rollHazardDisable } from "../../integrations/hazarder.js";
 import { beginTrackedExecution, recordTrackedExecution } from "../../state/action-tracker.js";
+import { executeDnd5eActivity } from "../../systems/dnd5e/execution.js";
+import { executeDnd5eStudy } from "../../systems/dnd5e/intel.js";
 
 export { canvasTokenById, currentTargetSelection, plannedTargetSelection, setTokenTargets, targetTokenId, tokenId } from "../execution/targets.js";
 export { executionReadinessForStep, nextPendingExecutionStep, resetDraftExecution } from "../execution/state.js";
@@ -133,7 +135,14 @@ async function executeDraftStepImpl({ context, step, action = step?.action ?? st
 
   let result;
   let plannedSummon = null;
-  if (isTeleportAction(resolvedAction)) {
+  if (resolvedAction?.executable === "dnd5e-activity") {
+    result = await executeDnd5eActivity({ actor, step, action: resolvedAction, event, choices, patch });
+  } else if (resolvedAction?.executable === "dnd5e-study") {
+    const study = await executeDnd5eStudy(context, { ...step, action: resolvedAction }, target);
+    result = study.status === "done"
+      ? { status: "done", patch: executionPatch(patch, "done", { result: study.message, revert: study.messageIds.length ? { ops: study.messageIds.map((messageId) => ({ kind: "chat", messageId })), manualWarnings: [] } : null }) }
+      : { status: "failed", patch: executionPatch(patch, "failed", { error: study.message }), error: study.message };
+  } else if (isTeleportAction(resolvedAction)) {
     result = await executeTeleport({ actor, context, step, action: resolvedAction, event, choices, patch });
   } else if (requiresDestinationForAction(resolvedAction)) {
     result = await executeMovement({ context, step, action: resolvedAction, choices });

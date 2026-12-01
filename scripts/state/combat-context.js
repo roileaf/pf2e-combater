@@ -8,6 +8,8 @@ import { isPlannableActor } from "../rules/actor-eligibility.js";
 import { summonIdentity } from "../rules/summoned-creatures.js";
 import { awaitingFirstTurn, reactionBlock } from "../rules/reaction-block.js";
 import { componentEnabled, falseIntelSteersPlans, reactionsBeforeFirstTurn } from "../settings.js";
+import { isDnd5e } from "../system.js";
+import { dnd5eDefensiveMeta } from "../systems/dnd5e/intel.js";
 import {
   INTEL_REVEAL_MODES,
   bandedIntelDefenseEntry,
@@ -355,6 +357,14 @@ function believedDefense(target, category, known) {
 
 function readDefensiveMeta(actor, canSeeDefenses, intelLedger = readIntelLedger(actor), intelFalseInformation = []) {
   const intelRevealMode = readIntelRevealMode(actor);
+  // D&D 5e: AC, ability saves and damage defenses, limited to what the party knows for players.
+  if (isDnd5e()) {
+    const intelTarget = intelTargetForActor(actor, intelLedger, intelRevealMode);
+    return {
+      ...dnd5eDefensiveMeta(actor, { canSee: canSeeDefenses, known: (category, id) => canUseIntelFact(null, intelTarget, category, id) }),
+      intelRevealMode,
+    };
+  }
   if (!canSeeDefenses) {
     const intelTarget = intelTargetForActor(actor, intelLedger, intelRevealMode);
     const believer = { intelFalseInformation };

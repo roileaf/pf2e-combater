@@ -3354,7 +3354,7 @@ assert.ok(
   "added plan steps should persist a display name",
 );
 assert.ok(
-  /addPanelUncountedAction\(panel, actionKey\)[\s\S]*name: atom\?\.name/.test(panelDraftWorkflowSource),
+  /addPanelUncountedAction\(panel, actionKey[,)][\s\S]*name: atom\?\.name/.test(panelDraftWorkflowSource),
   "added uncounted steps should persist a display name",
 );
 // A self-centered area (an emanation) has only one possible location -- pre-fill it the same way
@@ -3364,7 +3364,7 @@ assert.ok(
   "manually adding an action should pre-fill a self-computable area marker (e.g. an emanation), not force a placement prompt",
 );
 assert.ok(
-  /addPanelUncountedAction\(panel, actionKey\)[\s\S]*computeAreaMarker\(panel\._context, atom\)[\s\S]*presetAreaMarker \? \{ areaMarker: presetAreaMarker \}/.test(panelDraftWorkflowSource),
+  /addPanelUncountedAction\(panel, actionKey[,)][\s\S]*computeAreaMarker\(panel\._context, atom\)[\s\S]*presetAreaMarker \? \{ areaMarker: presetAreaMarker \}/.test(panelDraftWorkflowSource),
   "manually adding an uncounted action should pre-fill a self-computable area marker (e.g. an emanation), not force a placement prompt",
 );
 // A self-centered area (an emanation) or a target-centered one (e.g. Circle of Protection) has

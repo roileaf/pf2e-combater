@@ -1,5 +1,6 @@
-import { systemAsset } from "../../system.js";
-import { ACTION_BUILDER_TABS } from "../../engine/action/builder/index.js";
+import { isDnd5e, systemAsset } from "../../system.js";
+import { MODULE_ID } from "../../constants.js";
+import { ACTION_BUILDER_TABS, builderTabs, DND5E_BUILDER_TABS } from "../../engine/action/builder/index.js";
 import {
   isSelfCenteredAreaAction,
   isTargetCenteredAreaAction,
@@ -16,6 +17,10 @@ import { attacksTowardMap, isAttackAction, mapPenalty } from "../../engine/plann
 import { isPressAction } from "../../engine/planner/rules.js";
 import { rkWarningLabel, rkWarningsForStep } from "../../engine/scoring/rk-warnings.js";
 import { t } from "../../i18n.js";
+import { bestDnd5eReaction } from "../../systems/dnd5e/reactions.js";
+import { reactionUsed } from "../../state/turn-controls.js";
+import { bestLegendaryAction, legendaryPointsMax } from "../../systems/dnd5e/legendary.js";
+import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { distanceFromCenterToTarget } from "../../readers/action/reach.js";
 import {
   mergeMovementOptions,
@@ -36,7 +41,7 @@ import { actionDetailChips, traitChips } from "../action/details.js";
 import { displayStepEntries } from "../display-steps.js";
 
 export const DEFAULT_TAB = "one";
-export const TABS = new Set(ACTION_BUILDER_TABS.map((tab) => tab.id));
+export const TABS = new Set([...ACTION_BUILDER_TABS, ...DND5E_BUILDER_TABS].map((tab) => tab.id));
 
 function titleCase(value) {
   return String(value ?? "")
@@ -64,6 +69,8 @@ function actionCostLabel(cost) {
 // PF2e action-cost key: 0/free -> "F", 1/2/3 -> "1"/"2"/"3", reaction -> "R".
 function actionGlyph(cost) {
   if (cost === "reaction") return "R";
+  if (cost === "bonus") return "B";
+  if (cost === "legendary") return "L";
   if (cost === 0 || cost === "free") return "F";
   return String(Math.max(1, Math.min(3, Number(cost) || 1)));
 }
@@ -77,11 +84,23 @@ const ACTION_GLYPH_ICONS = {
   F: "icons/actions/FreeAction.webp",
 };
 
+// D&D 5e has no action-cost art of its own: the module ships lettered badges.
+const DND5E_GLYPH_ICONS = { 1: "action", 2: "action", 3: "action", B: "bonus", R: "reaction", F: "free", L: "legendary" };
+
+function dnd5eAsset(name) {
+  return `modules/${MODULE_ID}/media/dnd5e/${name}.svg`;
+}
+
 function actionGlyphIcon(cost) {
+  if (isDnd5e()) return dnd5eAsset(DND5E_GLYPH_ICONS[actionGlyph(cost)] ?? "action");
   return systemAsset(ACTION_GLYPH_ICONS[actionGlyph(cost)] ?? ACTION_GLYPH_ICONS[1]);
 }
 
 const GENERIC_ACTION_IMG = "icons/actions/Passive.webp";
+
+function genericActionImage() {
+  return isDnd5e() ? dnd5eAsset("passive") : systemAsset(GENERIC_ACTION_IMG);
+}
 const MAX_WHY_REASONS = 5;
 
 function actionImage(source) {
@@ -90,7 +109,7 @@ function actionImage(source) {
     ?? source?.item?.texture?.src
     ?? source?.strike?.imageUrl
     ?? source?.action?.img
-    ?? systemAsset(GENERIC_ACTION_IMG);
+    ?? genericActionImage();
 }
 
 function finiteScore(...sources) {
@@ -188,7 +207,7 @@ function isRangedStep(step) {
 function rangeLabelFor(step) {
   if (!isRangedStep(step)) return "";
   const increment = Number(step?.range?.increment);
-  if (Number.isFinite(increment) && increment > 0) {
+  if (Number.isFinite(increment) && increment > 0 && !isDnd5e()) {
     return t("Panel.RangeIncrement", "Range increment {value} ft", { value: increment });
   }
   const max = Number(step?.range?.max ?? step?.targetingProfile?.maxRange);
@@ -798,7 +817,8 @@ function decorateDraftStep(step, index, { readonly = false, gmExecute = false, r
   const canEditStepOrder = readonly !== true && reorderLocked !== true;
   const canDuplicateStep = readonly !== true && !step?.groupId && !step?.quickenedNextTurn && !minionPlanAsChildren;
   const canRemoveDraftStep = readonly !== true && !minionPlanAsChildren;
-  const isAttackStep = Number.isFinite(step?.attackIndex);
+  // 5e has no multiple attack penalty: no MAP tool or MAP-adjusted bonus.
+  const isAttackStep = Number.isFinite(step?.attackIndex) && !isDnd5e();
   const mapPenaltyValue = Number(step?.mapPenalty) || 0;
   const mapToolLabel = mapPenaltyValue > 0
     ? t("Panel.MapValue", "MAP -{penalty}", { penalty: mapPenaltyValue })
@@ -1144,6 +1164,54 @@ export function groupDraftSteps(steps) {
   return grouped;
 }
 
+// D&D 5e: the reaction worth holding this round, or using now when its trigger just happened.
+export function heldReactionView(builder, { readonly = false } = {}) {
+  if (!isDnd5e() || !builder?.tabs?.reaction) return null;
+  const tracker = builder.context?.actionTracker;
+  if (tracker && Number(tracker.budget?.reactions ?? 1) <= 0) return null;
+  // Spent off-turn (Shield from the sheet, an Opportunity Attack): nothing left to hold.
+  const combatant = builder.context?.combatant;
+  if (combatant && reactionUsed(globalThis.game?.combat?.combatants?.get?.(combatant.id) ?? combatant)) return null;
+  const best = bestDnd5eReaction(builder.tabs.reaction.all ?? []);
+  if (!best) return null;
+  const live = best.liveTrigger === true;
+  return {
+    key: best.key,
+    name: best.name,
+    img: best.img ?? "",
+    glyph: actionGlyphIcon("reaction"),
+    reason: best.reason ?? "",
+    live,
+    canAdd: !readonly,
+    title: live ? t("Dnd5e.ReactionNowTitle", "Reaction now") : t("Dnd5e.ReactionHoldTitle", "Hold your reaction"),
+    addTooltip: t("Dnd5e.ReactionAddTooltip", "Add to uncounted actions, then run it when its trigger happens."),
+  };
+}
+
+// D&D 5e: the legendary action to take at the end of the current creature's turn. Only while it
+// isn't this creature's own turn, and only with points left.
+export function legendarySuggestionView(builder, { readonly = false } = {}) {
+  if (!isDnd5e() || !builder?.tabs?.legendary) return null;
+  const combatantId = builder.context?.combatant?.id;
+  const combat = globalThis.game?.combat;
+  if (!combatantId || !combat?.started || combat.combatant?.id === combatantId) return null;
+  const actor = combat.combatants?.get?.(combatantId)?.actor ?? null;
+  const left = legendaryPointsLeft(actor);
+  if (left <= 0) return null;
+  const best = bestLegendaryAction(builder.tabs.legendary.all ?? []);
+  if (!best) return null;
+  return {
+    key: best.key,
+    name: best.name,
+    img: best.img ?? "",
+    glyph: actionGlyphIcon("legendary"),
+    reason: best.reason ?? "",
+    canAdd: !readonly,
+    title: t("Dnd5e.LegendaryCardTitle", "Legendary action ({left}/{max})", { left, max: legendaryPointsMax(actor) }),
+    addTooltip: t("Dnd5e.LegendaryAddTooltip", "Add to uncounted actions, then run it at the end of this turn."),
+  };
+}
+
 export function decorateBuilder(builder, activeTab, searchQuery = "", { sustainedSpells = [], awaitingGm = null, movementOptions = [], weaponOptions = [] } = {}) {
   if (!builder) return null;
   const draftReadonly = builder.draft?.readonly === true;
@@ -1190,9 +1258,9 @@ export function decorateBuilder(builder, activeTab, searchQuery = "", { sustaine
   const allExecutable = [...draftSteps, ...uncountedEntries];
   const executedCount = allExecutable.filter((step) => step.executionStatus === "done").length;
   const canResetExecution = allExecutable.some((step) => step.executionStatus === "done" || step.executionStatus === "failed");
-  const decoratedTabsList = ACTION_BUILDER_TABS.map((tab) => ({
+  const decoratedTabsList = builderTabs().map((tab) => ({
     ...decorateBuilderTab(builder.tabs[tab.id], active, { readonly: draftReadonly, searchQuery }),
-    label: t(`Tab.${tab.id}`, tab.label),
+    label: t(isDnd5e() ? `Tab.Dnd5e.${tab.id}` : `Tab.${tab.id}`, tab.label),
   }));
   const mergedSearchResults = decoratedTabsList.flatMap((tab) => tab.sections
     .filter((section) => section.hasActions)
@@ -1203,7 +1271,7 @@ export function decorateBuilder(builder, activeTab, searchQuery = "", { sustaine
     tabsList: decoratedTabsList,
     mergedSearchResults,
     activeTab: active,
-    activeTabLabel: t(`Tab.${active}`, ACTION_BUILDER_TABS.find((tab) => tab.id === active)?.label ?? "1 Action"),
+    activeTabLabel: t(isDnd5e() ? `Tab.Dnd5e.${active}` : `Tab.${active}`, builderTabs().find((tab) => tab.id === active)?.label ?? "1 Action"),
     searchQuery: String(searchQuery ?? ""),
     draft: {
       ...(builder.draft ?? {}),
@@ -1216,6 +1284,8 @@ export function decorateBuilder(builder, activeTab, searchQuery = "", { sustaine
       confidenceClass: draftSteps.length ? "medium" : "low",
       warnings: [...new Set(draftSteps.map((step) => step.warning).filter(Boolean))],
     },
+    heldReaction: heldReactionView(builder, { readonly: draftReadonly }),
+    legendarySuggestion: legendarySuggestionView(builder, { readonly: draftReadonly }),
     sustainedSpells: {
       hasEntries: sustainedEntries.length > 0,
       entries: sustainedEntries,

@@ -473,7 +473,7 @@
             {{else}}
               <button type="button" data-turn-control="delay" {{#unless turnControls.canDelay}}disabled{{/unless}}><i class="fa-solid fa-hourglass-half"></i><span><strong>{{turnControls.delayLabel}}</strong><small>{{turnControls.delayDetail}}</small></span></button>
             {{/if}}
-            <button type="button" data-turn-control="ready" {{#unless turnControls.canReady}}disabled{{/unless}}><i class="fa-solid fa-bullseye"></i><span><strong>{{turnControls.readyLabel}} <span class="action-glyph">2</span></strong><small>{{turnControls.readyDetail}}</small></span></button>
+            <button type="button" data-turn-control="ready" {{#unless turnControls.canReady}}disabled{{/unless}}><i class="fa-solid fa-bullseye"></i><span><strong>{{turnControls.readyLabel}} {{#if turnControls.readyLetter}}<span class="combater-pip-letter">{{turnControls.readyLetter}}</span>{{else}}<span class="action-glyph">2</span>{{/if}}</strong><small>{{turnControls.readyDetail}}</small></span></button>
           </div>
         </div>
       </div>
@@ -630,8 +630,10 @@
     {{/if}}
     {{#if actionTracker.visible}}
       <section class="combater-action-tracker {{#if actionTracker.forecast}}is-forecast{{else}}is-current{{/if}}" aria-label="{{actionTracker.label}}"{{#if expanded}} data-tooltip="{{actionTracker.hint}}"{{/if}} aria-live="polite">
-        <span class="combater-tracker-pips{{#if actionTracker.glyphControls}} is-editable{{/if}}" aria-hidden="true"{{#if actionTracker.glyphControls}} data-tracker-pips data-tooltip="{{actionTracker.pipsHint}}"{{/if}}>{{#each actionTracker.pips}}<span class="combater-pip {{#if quickened}}is-quickened{{/if}} {{#if spent}}is-spent{{/if}}" data-pip="{{slot}}"><span class="action-glyph">1</span>{{#if owner}}<span class="combater-pip-owner">{{owner}}</span>{{/if}}</span>{{/each}}</span>
-        {{#if actionTracker.reaction}}<span class="combater-tracker-reaction{{#if actionTracker.reaction.used}} is-used{{/if}}{{#if actionTracker.reaction.blocked}} is-blocked{{/if}}{{#if actionTracker.glyphControls}} is-editable" data-tracker-reaction data-tooltip="{{actionTracker.reaction.label}}. {{actionTracker.reaction.hint}}"{{else}}" data-tooltip="{{actionTracker.reaction.label}}"{{/if}} aria-label="{{actionTracker.reaction.label}}"><span class="action-glyph">R</span></span>{{/if}}
+        <span class="combater-tracker-pips{{#if actionTracker.glyphControls}} is-editable{{/if}}" aria-hidden="true"{{#if actionTracker.glyphControls}} data-tracker-pips data-tooltip="{{actionTracker.pipsHint}}"{{/if}}>{{#each actionTracker.pips}}<span class="combater-pip {{#if quickened}}is-quickened{{/if}} {{#if bonus}}is-bonus{{/if}} {{#if glyph}}is-lettered{{/if}} {{#if spent}}is-spent{{/if}}" data-pip="{{slot}}"{{#if title}} data-tooltip="{{title}}"{{/if}}>{{#if glyph}}<span class="combater-pip-letter">{{glyph}}</span>{{else}}<span class="action-glyph">1</span>{{/if}}{{#if owner}}<span class="combater-pip-owner">{{owner}}</span>{{/if}}</span>{{/each}}</span>
+        {{#if actionTracker.reaction}}<span class="combater-tracker-reaction{{#if actionTracker.reaction.used}} is-used{{/if}}{{#if actionTracker.reaction.blocked}} is-blocked{{/if}}{{#if actionTracker.glyphControls}} is-editable" data-tracker-reaction data-tooltip="{{actionTracker.reaction.label}}. {{actionTracker.reaction.hint}}"{{else}}" data-tooltip="{{actionTracker.reaction.label}}"{{/if}} aria-label="{{actionTracker.reaction.label}}">{{#if actionTracker.dnd5e}}<span class="combater-pip-letter">R</span>{{else}}<span class="action-glyph">R</span>{{/if}}</span>{{/if}}
+        {{#if actionTracker.legendary}}<span class="combater-tracker-legendary{{#unless actionTracker.legendary.left}} is-spent{{/unless}}" data-tooltip="{{actionTracker.legendary.hint}}"><i class="fa-solid fa-crown"></i> {{actionTracker.legendary.label}}</span>{{/if}}
+        {{#if actionTracker.movement}}<span class="combater-tracker-movement{{#unless actionTracker.movement.left}} is-spent{{/unless}}" data-tooltip="{{actionTracker.movement.hint}}"><i class="fa-solid fa-person-walking"></i> {{actionTracker.movement.label}}</span>{{/if}}
         {{#if actionTracker.conditionIcons.length}}<span class="combater-tracker-condition-icons">{{#each actionTracker.conditionIcons}}<span class="combater-condition-icon{{#if pending}} is-pending{{/if}}" data-tooltip="{{tooltip}}" aria-label="{{tooltip}}"><img src="{{img}}" alt="">{{#if value}}<span class="combater-condition-value">{{value}}</span>{{/if}}</span>{{/each}}</span>{{/if}}
         {{!-- The glyphs show the count (blue for the next-turn forecast), so no headline text. --}}
         {{#if (or actionTracker.plannedLabel actionTracker.conditions actionTracker.pendingConditions)}}
@@ -673,6 +675,64 @@
   {{#if builder}}
     <div class="combater-plan">
       {{#if actor}}{{> draftSequence}}{{/if}}
+
+      {{#if builder.legendarySuggestion}}
+        <section class="combater-held-reaction-panel">
+          <article class="combater-alt combater-builder-card combater-held-reaction combater-legendary-suggestion">
+            <div class="combater-alt-head">
+              <span class="combater-alt-title"><strong>{{builder.legendarySuggestion.title}}</strong></span>
+            </div>
+            <div class="combater-alt-details">
+              <div class="combater-alt-step combater-held-reaction-row">
+                <span class="combater-step-cost cost-legendary">
+                  <img class="combater-cost-glyph" src="{{builder.legendarySuggestion.glyph}}" alt="">
+                </span>
+                <div class="combater-alt-step-body">
+                  <h4>
+                    {{#if builder.legendarySuggestion.img}}<img class="combater-action-img" src="{{builder.legendarySuggestion.img}}" alt="">{{/if}}
+                    <span>{{builder.legendarySuggestion.name}}</span>
+                  </h4>
+                  <span class="combater-target" data-tooltip="{{builder.legendarySuggestion.reason}}">{{builder.legendarySuggestion.reason}}</span>
+                </div>
+                {{#if builder.legendarySuggestion.canAdd}}
+                  <button type="button" class="combater-run combater-add-action" data-add-held-reaction="{{builder.legendarySuggestion.key}}" data-tooltip="{{builder.legendarySuggestion.addTooltip}}" aria-label="{{builder.legendarySuggestion.addTooltip}}">
+                    <i class="fa-solid fa-plus"></i>
+                  </button>
+                {{/if}}
+              </div>
+            </div>
+          </article>
+        </section>
+      {{/if}}
+
+      {{#if builder.heldReaction}}
+        <section class="combater-held-reaction-panel">
+          <article class="combater-alt combater-builder-card combater-held-reaction {{#if builder.heldReaction.live}}is-live{{/if}}">
+            <div class="combater-alt-head">
+              <span class="combater-alt-title"><strong>{{builder.heldReaction.title}}</strong></span>
+            </div>
+            <div class="combater-alt-details">
+              <div class="combater-alt-step combater-held-reaction-row">
+                <span class="combater-step-cost cost-reaction">
+                  <img class="combater-cost-glyph" src="{{builder.heldReaction.glyph}}" alt="">
+                </span>
+                <div class="combater-alt-step-body">
+                  <h4>
+                    {{#if builder.heldReaction.img}}<img class="combater-action-img" src="{{builder.heldReaction.img}}" alt="">{{/if}}
+                    <span>{{builder.heldReaction.name}}</span>
+                  </h4>
+                  <span class="combater-target" data-tooltip="{{builder.heldReaction.reason}}">{{builder.heldReaction.reason}}</span>
+                </div>
+                {{#if builder.heldReaction.canAdd}}
+                  <button type="button" class="combater-run combater-add-action" data-add-held-reaction="{{builder.heldReaction.key}}" data-tooltip="{{builder.heldReaction.addTooltip}}" aria-label="{{builder.heldReaction.addTooltip}}">
+                    <i class="fa-solid fa-plus"></i>
+                  </button>
+                {{/if}}
+              </div>
+            </div>
+          </article>
+        </section>
+      {{/if}}
 
       {{#if builder.sustainedSpells.hasEntries}}
         <section class="combater-sustained-panel">

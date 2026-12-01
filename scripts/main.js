@@ -3,6 +3,11 @@ import { pruneStaleSharedDrafts } from "./state/draft-plans.js";
 import { registerRechargeTracking } from "./engine/npc-recharge-state.js";
 import { registerActionTrackerHooks } from "./state/action-tracker.js";
 import { delayedTurn, handleTurnControl, registerTurnControlHooks } from "./state/turn-controls.js";
+import { registerDnd5eReactionHooks } from "./systems/dnd5e/reactions.js";
+import { registerLegendaryHooks } from "./systems/dnd5e/legendary.js";
+import { registerDnd5eFlankingHooks } from "./systems/dnd5e/flanking.js";
+import { readCombatContext } from "./state/combat-context.js";
+import { buildCandidates } from "./engine/candidates.js";
 import { registerReadyMarkerHooks } from "./ui/ready-marker.js";
 import { registerUpcomingTurnHooks } from "./ui/panel/upcoming-turns.js";
 import { componentEnabled, migrateDeprecatedFlankingRule, migrateVisionerCombatSettings, panelComponentsEnabled, playerAccessAllowed, registerSettings, setting, SETTINGS } from "./settings.js";
@@ -15,7 +20,7 @@ import { clearMovementCollisionCache } from "./readers/action/reach.js";
 import { promptRetchDc, promptRetchResult } from "./ui/retch-decision.js";
 import { MinimalPartsMenu } from "./ui/minimal-parts-menu.js";
 import { setSocket } from "./socket.js";
-import { t } from "./i18n.js";
+import { t, brandLoadedTranslations } from "./i18n.js";
 import { documentRelevantToContext } from "./state/context-relevance.js";
 import {
   captureMovementOrigin,
@@ -357,6 +362,12 @@ function scheduleDocumentRefresh(document, source) {
 
 registerActionTrackerHooks(scheduleRefresh);
 registerTurnControlHooks(scheduleRefresh);
+registerDnd5eReactionHooks(scheduleRefresh);
+registerDnd5eFlankingHooks();
+registerLegendaryHooks({
+  readContext: (combatant) => readCombatContext("legendary", { combatant }),
+  buildCandidates,
+});
 registerReadyMarkerHooks();
 registerUpcomingTurnHooks(scheduleRefresh);
 
@@ -377,6 +388,9 @@ function actorUpdateChangesIntelLedger(changed) {
     || Object.hasOwn(flags, `-=${INTEL_REVEAL_MODE_FLAG}`)
   ));
 }
+
+// D&D 5e worlds call the module "Combater" (the package keeps its PF2e Combater title).
+Hooks.once("i18nInit", () => brandLoadedTranslations());
 
 Hooks.once("init", () => {
   const module = game.modules?.get?.(MODULE_ID);

@@ -1,4 +1,5 @@
 import { actionBudget, quickenedEligible } from "./action/budget.js";
+import { withDnd5eTurnPasses } from "../systems/dnd5e/planning.js";
 import { slugify as normalizeSlug } from "./action/text.js";
 import { combineConfidence } from "./confidence.js";
 import { normalizedActionFacts } from "./action/facts.js";
@@ -708,7 +709,9 @@ function approachPool(approachCandidates, eligibleCandidates, context, budget, s
     .filter((candidate) => candidate?.needsApproach)
     .filter((candidate) => autoFillEligibleCandidate(context, candidate))
     .filter((candidate) => turnIntentCandidateAllowed(context?.turnIntent, candidate))
-    .filter((candidate) => Number.isFinite(candidate.actionCost) && candidate.actionCost >= 0 && candidate.actionCost < budget.totalActions)
+    // PF2e needs an action left for the Stride; a 5e Move is free, so the payoff may use the last one.
+    .filter((candidate) => Number.isFinite(candidate.actionCost) && candidate.actionCost >= 0
+      && (budget.economy === "dnd5e" ? candidate.actionCost <= budget.totalActions : candidate.actionCost < budget.totalActions))
     .toSorted((left, right) => (Number(right.score) || 0) - (Number(left.score) || 0));
   // Out-of-range spells score -999 from here, so a flat top-N fills up with Feint and Trip. Take the
   // best of each kind in turn: Strikes, spells, everything else.
@@ -1260,7 +1263,16 @@ function cachedMoveDestination(projectedContext, target, speed, reach) {
   return moveDestinationCache.get(key);
 }
 
-export function buildTurnPlans(context, candidates, { reservedSteps = [], includeCoverage = true, includePendingQuickened = true, approachCandidates = [] } = {}) {
+export function buildTurnPlans(context, candidates, options = {}) {
+  const plans = buildTurnPlansForEconomy(context, candidates, options);
+  if (actionBudget(context).economy !== "dnd5e") return plans;
+  return withDnd5eTurnPasses(plans, context, candidates, {
+    bonusActions: actionBudget(context).bonusActions,
+    reservedSteps: options.reservedSteps ?? [],
+  });
+}
+
+function buildTurnPlansForEconomy(context, candidates, { reservedSteps = [], includeCoverage = true, includePendingQuickened = true, approachCandidates = [] } = {}) {
   moveDestinationCache.clear();
   if (includePendingQuickened && context?.actionTracker?.quickenedPending
     && context.actionTracker.nextTurnPool?.quickenedActions > 0 && context.quickenedAllowed?.length) {

@@ -1,5 +1,11 @@
 import { MODULE_ID } from "../constants.js";
 import { t } from "../i18n.js";
+import { isDnd5e } from "../system.js";
+
+// D&D 5e: facts come from Study, not Recall Knowledge, and its numbers aren't level-scaled (no bands).
+function knowledgeText(text) {
+  return isDnd5e() ? String(text).replaceAll("Recall Knowledge", "Study") : text;
+}
 import {
   INTEL_REVEAL_MODES,
   NONE_FACT_ID,
@@ -475,7 +481,9 @@ function entryModel(entry, categories, index, { canResetAttempts = false } = {})
     progressPercent: progressTotal > 0 ? Math.round((progressCount / progressTotal) * 100) : 0,
     noneKnownLabel: t("Intel.NothingKnownYet", "Nothing known about this creature yet."),
     revealMode,
-    revealModeOptions: [
+    // Bands are PF2e's level-scaled Low/Mid/High; 5e shows exact numbers only.
+    showRevealModes: !isDnd5e(),
+    revealModeOptions: isDnd5e() ? [] : [
       {
         id: INTEL_REVEAL_MODES.exact,
         label: t("Intel.RevealExact", "Exact numbers"),
@@ -505,11 +513,12 @@ function entryModel(entry, categories, index, { canResetAttempts = false } = {})
     selectedLabel: t("Intel.SelectedFacts", "Selected to reveal"),
     revealStyleLabel: t("Intel.RevealStyle", "Reveal style"),
     revealAllLabel: t("Intel.RevealAll", "Reveal all"),
-    revealAllTooltip: t(
+    revealAllTooltip: knowledgeText(t(
       "Intel.RevealAllTooltip",
       "Select every available Recall Knowledge fact for this NPC. Save Intel to reveal them to players.",
-    ),
-    canResetAttempts,
+    )),
+    // Recall Knowledge attempt tracking is PF2e's; 5e Study has none.
+    canResetAttempts: canResetAttempts && !isDnd5e(),
     resetAttemptsLabel: t("Intel.ResetAttempts", "Reset RK attempts"),
     resetAttemptsTooltip: t(
       "Intel.ResetAttemptsTooltip",
@@ -603,16 +612,16 @@ function windowContext(view, mode, { canResetAttempts = false } = {}) {
     // One NPC: its Reveal all / Reset attempts sit in the window footer.
     singleEntry: entries.length === 1 ? entries[0] : null,
     title: editable
-      ? t("Intel.ConfigureTitle", "Recall Knowledge Intel")
+      ? (isDnd5e() ? t("Intel.ViewTitleDnd5e", "Intel") : t("Intel.ConfigureTitle", "Recall Knowledge Intel"))
       : t("Intel.ViewTitle", "Known Intel"),
     help: editable
       ? t("Intel.HelpShort", "Tick facts the party learned. Auto-fill uses a hidden defense only after its fact is ticked.")
-      : t("Intel.ViewHelp", "Recall Knowledge facts revealed by the GM."),
+      : knowledgeText(t("Intel.ViewHelp", "Recall Knowledge facts revealed by the GM.")),
     cancelLabel: t("Dialog.Cancel", "Cancel"),
     closeLabel: t("Dialog.Close", "Close"),
     saveLabel: t("Intel.Save", "Save intel"),
     saveChangesLabel: t("Intel.SaveChanges", "Save · {count} changes"),
-    noRevealedData: t("Intel.NoRevealedData", "No Recall Knowledge facts have been revealed yet."),
+    noRevealedData: knowledgeText(t("Intel.NoRevealedData", "No Recall Knowledge facts have been revealed yet.")),
     noTargetsLabel: view?.journal === true
       ? t("Intel.JournalEmpty", "Nothing is known about any creature yet.")
       : t("Intel.NoTargets", "No NPC targets available."),
@@ -673,7 +682,7 @@ export class IntelWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   get title() {
     if (this._title) return this._title;
     return this._mode === "edit"
-      ? t("Intel.ConfigureTitle", "Recall Knowledge Intel")
+      ? (isDnd5e() ? t("Intel.ViewTitleDnd5e", "Intel") : t("Intel.ConfigureTitle", "Recall Knowledge Intel"))
       : t("Intel.ViewTitle", "Known Intel");
   }
 

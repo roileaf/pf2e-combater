@@ -13,6 +13,8 @@ export {
 
 export {
   ACTION_BUILDER_TABS,
+  DND5E_BUILDER_TABS,
+  builderTabs,
   buildActionBuilderModel,
   isUnreachableStrikeStep,
 } from "./model.js";

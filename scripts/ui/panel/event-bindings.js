@@ -50,6 +50,9 @@ export function activatePanelRenderBindings(panel, element) {
 
   // Cost tabs, search, and the action add/favorite/open controls live in the detached
   // browser window now (see CombaterBrowser); the panel only wires plan-side controls.
+  for (const button of element.querySelectorAll("[data-add-held-reaction]")) {
+    button.addEventListener("click", () => panel._addUncountedAction(button.dataset.addHeldReaction, { plannedTarget: true }));
+  }
   for (const button of element.querySelectorAll("[data-add-sustain-spell]")) {
     button.addEventListener("click", () => panel._addSustainSpell(button.dataset.addSustainSpell));
   }
