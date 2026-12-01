@@ -12,6 +12,7 @@ import {
   addConsumableInteractProfile,
   addItemTraitProfile,
   isActivatableItem,
+  readItemActivations,
   parseActionCost,
   readActionCost,
   readItemAvailability,
@@ -635,22 +636,49 @@ function readActorItemActions(actor, context) {
 
   return [...typedItems, ...fallbackItems].flatMap((item) => {
     if (!item) return [];
-    const slug = slugify(item.slug ?? item.system?.slug ?? item.name);
-    if (slug === "elemental-blast" && actorHasElementalBlastConfigs(actor)) return [];
+    const itemSlug = slugify(item.slug ?? item.system?.slug ?? item.name);
+    if (itemSlug === "elemental-blast" && actorHasElementalBlastConfigs(actor)) return [];
     // An NPC's Knockdown or Grab ("@Localize[PF2E.NPC.Abilities.Glossary.X]") isn't the fighter feat.
-    const curated = isNpcGlossaryAbility(actor, item) ? null : findCustomAction(slug);
-    const parsedCost = readActionCost(item);
-    const inferred = curated ? null : classifySystemAction(item, parsedCost);
+    const curatedItem = isNpcGlossaryAbility(actor, item) ? null : findCustomAction(itemSlug);
+    // Worn and held gear can list several "Activate" blocks: each is its own action.
+    const activations = curatedItem || !isActivatableItem(item) || ["action", "feat", "feature"].includes(item.type)
+      ? []
+      : readItemActivations(item);
+    return activations.length
+      ? activations.flatMap((activation) => readOne(item, itemSlug, null, activation))
+      : readOne(item, itemSlug, curatedItem, null);
+  });
+
+  function readOne(item, itemSlug, curated, activation) {
+    const slug = activation ? `${itemSlug}-${activation.slug}` : itemSlug;
+    // One activation is classified on its own rules text, not on the whole item's.
+    const source = activation
+      ? {
+        id: item.id,
+        name: `${item.name}: ${activation.name}`,
+        slug,
+        type: item.type,
+        system: {
+          slug,
+          description: { value: activation.html },
+          traits: { value: [...new Set([...traitSlugs(item), ...activation.traits])] },
+          category: item.system?.category,
+          frequency: item.system?.frequency,
+        },
+      }
+      : item;
+    const parsedCost = activation ? activation.cost : readActionCost(item);
+    const inferred = curated ? null : classifySystemAction(source, parsedCost);
     const tactic = curated ?? inferred;
     const actionCost = curated?.actionCost ?? parsedCost.actionCost;
-    const baseName = curated?.name ?? item.name;
+    const baseName = curated?.name ?? source.name;
     const name = parsedCost.interactDrawCost > 0 ? `Interact -> ${baseName}` : baseName;
     const baseItemAvailability = readItemAvailability(item);
     const recharge = baseItemAvailability.available ? rechargeAvailability(actor, item, context?.combat ?? globalThis.game?.combat) : null;
     const itemAvailability = recharge && !recharge.available ? recharge : baseItemAvailability;
-    const trigger = readTrigger(item);
+    const trigger = readTrigger(source);
     const triggerAvailability = readTriggerAvailability(trigger, context);
-    const traits = traitSlugs(item);
+    const traits = traitSlugs(source);
     const activityProfile = addItemTraitProfile(
       addConsumableInteractProfile(tactic?.activityProfile, parsedCost),
       traits,
@@ -668,7 +696,7 @@ function readActorItemActions(actor, context) {
     const resourceRecoveryAvailability = readResourceRecoveryAvailability({ activityProfile }, context);
     // Swarming Bites/Stings: "each enemy in the swarm's space" -- no target, no range. It only
     // hits enemies the swarm is on top of (0 ft); otherwise it's an approach action: move in first.
-    const inOwnSpace = IN_OWN_SPACE_PATTERN.test(String(item?.system?.description?.value ?? ""));
+    const inOwnSpace = IN_OWN_SPACE_PATTERN.test(String(source?.system?.description?.value ?? ""));
     const inSpaceAvailability = inOwnSpace && !enemyInOwnSpace(context)
       ? availability(false, t("Avail.NoTargetWithin", "No target within {range} feet.", { range: 0 }))
       : availability(true, "");
@@ -693,8 +721,10 @@ function readActorItemActions(actor, context) {
 
     return [{
       ...(starlitRange ? { range: { max: starlitRange, increment: starlitRange }, maxRange: starlitRange } : {}),
-      id: `item-${item.id ?? slug}`,
+      id: activation ? `item-${item.id ?? itemSlug}-${activation.slug}` : `item-${item.id ?? slug}`,
       name,
+      // effectiveItem: the rules text to read for this entry (one activation, not the whole item).
+      ...(activation ? { activation: { name: activation.name, slug: activation.slug }, effectiveItem: source } : {}),
       slug,
       actionCost,
       actionType: parsedCost.type,
@@ -732,7 +762,7 @@ function readActorItemActions(actor, context) {
       traits,
       attackTrait: traits.includes("attack"),
     }];
-  });
+  }
 }
 
 // Starlit Span lets a magus Spellstrike with a ranged weapon: it reaches as far as that weapon's

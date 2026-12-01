@@ -96,7 +96,7 @@ function itemResourceCounts(item, { includeQuantity = true } = {}) {
 function frequencyPeriodFromDescription(action) {
   if (action?.gatingProfile?.frequency !== true) return '';
   const description =
-    primitiveValue(action?.item?.system?.description) ?? action?.item?.description ?? '';
+    primitiveValue((action?.effectiveItem ?? action?.item)?.system?.description) ?? action?.item?.description ?? '';
   const text = String(description)
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ');

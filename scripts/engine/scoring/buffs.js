@@ -140,7 +140,7 @@ function buffRecipients(context, action, { ignoreRange = false } = {}) {
   const casterOnly = Boolean(spellSystem) && !String(spellSystem.range?.value ?? "").trim()
     && !String(spellSystem.target?.value ?? "").trim() && !spellSystem.area;
   // "Each ogre ally who hears": only allies of that kind (by name or trait) can receive it.
-  const description = String(action?.item?.system?.description?.value ?? "").replace(/<[^>]+>/g, " ").toLowerCase();
+  const description = String((action?.effectiveItem ?? action?.item)?.system?.description?.value ?? "").replace(/<[^>]+>/g, " ").toLowerCase();
   const qualifier = description.match(/\beach ([a-z]+) all(?:y|ies)\b/)?.[1];
   const qualifies = (ally) => !qualifier || ["who", "that", "willing"].includes(qualifier)
     || String(ally?.name ?? "").toLowerCase().includes(qualifier)

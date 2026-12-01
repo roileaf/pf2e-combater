@@ -27,8 +27,10 @@ function rawDescription(action) {
   return [
     textValue(action?.description),
     textValue(action?.system?.description),
-    textValue(action?.item?.system?.description),
-    textValue(action?.item?.description),
+    ...(action?.activation ? [textValue(action?.effectiveItem?.system?.description)] : [
+      textValue(action?.item?.system?.description),
+      textValue(action?.item?.description),
+    ]),
   ].filter(Boolean).join(" ");
 }
 

@@ -14192,6 +14192,51 @@ assert.equal(activatedItemAction.source, "system-inferred");
 assert.equal(activatedItemAction.role, "utility");
 assert.equal(activatedItemAction.actionCost, 2);
 assert.equal(activatedItemAction.activationActionCost, 2);
+assert.equal(activatedItemAction.id, "item-cloak-of-illusions", "a single activation keeps the item's own entry");
+
+// An item with several "Activate" blocks is several actions: each gets its own cost, traits,
+// trigger and rules text, and one block's "once per day" must not leak onto the other.
+const trustyHelmet = {
+  id: "trusty-helmet",
+  name: "Trusty Helmet",
+  type: "equipment",
+  system: {
+    slug: "trusty-helmet",
+    traits: { value: ["invested", "magical"] },
+    actionType: { value: "passive" },
+    description: {
+      value: "<p>A sturdy steel helmet.</p><p><strong>Activate—Block Manipulation</strong> <span class=\"action-glyph\">R</span> (concentrate)</p><p><strong>Frequency</strong> once per day</p><p><strong>Trigger</strong> You gain the @UUID[Compendium.pf2e.conditionitems.Item.Stupefied]{Stupefied} condition</p><hr /><p><strong>Effect</strong> The value of your stupefied condition is decreased by 1.</p><hr /><p><strong>Activate—Hunker Down</strong> <span class=\"action-glyph\">1</span> (manipulate)</p><p><strong>Effect</strong> You gain a +1 circumstance bonus to your AC against ranged attacks.</p>",
+    },
+  },
+};
+const trustyHelmetContext = {
+  ...activatedItemContext,
+  actor: {
+    ...activatedItemContext.actor,
+    document: {
+      ...activatedItemContext.actor.document,
+      itemTypes: { ...activatedItemContext.actor.document.itemTypes, equipment: [trustyHelmet] },
+    },
+  },
+};
+const trustyHelmetActions = readActionSources(trustyHelmetContext).filter((action) => action.item === trustyHelmet);
+assert.deepEqual(trustyHelmetActions.map((action) => action.name), ["Trusty Helmet: Block Manipulation", "Trusty Helmet: Hunker Down"]);
+assert.deepEqual(trustyHelmetActions.map((action) => action.id), ["item-trusty-helmet-block-manipulation", "item-trusty-helmet-hunker-down"]);
+const [blockManipulation, hunkerDown] = trustyHelmetActions;
+assert.equal(blockManipulation.actionCost, "reaction");
+assert.equal(blockManipulation.trigger, "You gain the Stupefied condition");
+assert.ok(blockManipulation.traits.includes("concentrate") && !blockManipulation.traits.includes("manipulate"));
+assert.equal(hunkerDown.actionCost, 1);
+assert.equal(hunkerDown.actionType, "action");
+assert.equal(hunkerDown.trigger, "");
+assert.equal(hunkerDown.gatingProfile.frequency, false, "the other block's Frequency line is not this one's");
+assert.ok(hunkerDown.traits.includes("manipulate") && hunkerDown.traits.includes("invested"));
+const scoredHunkerDown = scoreCandidate(trustyHelmetContext, hunkerDown);
+assert.ok(!scoredHunkerDown.reasons.some((reason) => /Limited use/.test(reason)), "Hunker Down is not once per day");
+const trustyHelmetPlanSteps = buildTurnPlans(trustyHelmetContext, buildCandidates(trustyHelmetContext).candidates)
+  .flatMap((plan) => plan.steps.map((step) => step.name));
+assert.ok(trustyHelmetPlanSteps.includes("Trusty Helmet: Hunker Down"), "Auto-fill can plan the one-action activation");
+assert.ok(!trustyHelmetPlanSteps.includes("Trusty Helmet: Block Manipulation"), "the reaction is never a planned step");
 
 const throwRockClassification = classifySystemAction({
   name: "Throw Rock",

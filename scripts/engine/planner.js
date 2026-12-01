@@ -1559,7 +1559,15 @@ export function buildTurnPlans(context, candidates, { reservedSteps = [], includ
     }
   }
 
-  visit(0, [], 0, 0, 0, new Map(), initialPlanState);
+  // Steps the player already chose count as used: filling in around a hand-picked Raise a Shield
+  // (or any once-a-turn action) must not add the same action again.
+  const reservedUses = new Map();
+  for (const step of reservedSteps) {
+    const key = step ? actionKey(step) : null;
+    if (key) reservedUses.set(key, (reservedUses.get(key) ?? 0) + 1);
+  }
+
+  visit(0, [], 0, 0, 0, new Map(reservedUses), initialPlanState);
 
   // Two ways a fully legal candidate can end up in zero generated plans, both silently, no matter
   // how many alt-plan cycle slots exist:
@@ -1593,7 +1601,7 @@ export function buildTurnPlans(context, candidates, { reservedSteps = [], includ
         0,
         0,
         0,
-        new Map(),
+        new Map(reservedUses),
         initialPlanState,
         coverageAttempt,
         MAX_COVERAGE_PLANS,

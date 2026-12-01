@@ -17,7 +17,7 @@ function descriptionText(step) {
     textOf(step?.description),
     textOf(action?.description),
     textOf(action?.system?.description),
-    textOf(action?.item?.system?.description),
+    textOf((action?.effectiveItem ?? action?.item)?.system?.description),
     textOf(step?.item?.system?.description),
   ].filter(Boolean).join(" ")
     // "@UUID[...]{Raise a Shield}" reads as its label.

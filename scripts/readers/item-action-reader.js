@@ -154,8 +154,49 @@ export function parseActionCost(type, value) {
   return { actionCost: null, type: normalizedType || "unknown", passive: false };
 }
 
+const ACTIVATION_HEADER = /<strong>\s*Activate\b/gi;
+
+// An item whose description lists several "Activate—Name" blocks (a helmet with a reaction and a
+// one-action stance) is several actions, not one. Each block comes back with its own name, cost,
+// traits and rules text. Empty for an item with fewer than two blocks: that one is read whole.
+export function readItemActivations(item) {
+  const html = descriptionHtml(item);
+  const starts = [...html.matchAll(ACTIVATION_HEADER)].map((match) => match.index);
+  if (starts.length < 2) return [];
+
+  const seen = new Set();
+  return starts.map((start, index) => {
+    const segment = html.slice(start, starts[index + 1] ?? html.length);
+    const headerEnd = segment.search(/<\/p>/i);
+    const header = headerEnd === -1 ? segment : segment.slice(0, headerEnd);
+    const label = normalizeActivationText(htmlToText(header.match(/^<strong>([\s\S]*?)<\/strong>/i)?.[1] ?? ""))
+      .replace(/^Activate\s*(?:—|-|:)?\s*/i, "")
+      .trim();
+    const name = label || `Activate ${index + 1}`;
+    let slug = slugify(name) || `activate-${index + 1}`;
+    if (seen.has(slug)) slug = `${slug}-${index + 1}`;
+    seen.add(slug);
+    const traits = (htmlToText(header).match(/\(([^)]*)\)/)?.[1] ?? "")
+      .split(/[,;]/)
+      .map((trait) => slugify(trait))
+      .filter(Boolean);
+    const cost = activationActionCost(header);
+    return {
+      name,
+      slug,
+      traits,
+      html: segment,
+      cost: cost ? withConsumableInteractCost(item, cost) : { actionCost: null, type: "unknown", passive: false },
+    };
+  });
+}
+
 function readActivationActionCost(item) {
-  const text = normalizeActivationText(htmlToText(descriptionHtml(item)));
+  return activationActionCost(descriptionHtml(item));
+}
+
+function activationActionCost(html) {
+  const text = normalizeActivationText(htmlToText(html));
   const match = text.match(/\bActivate\b([\s\S]{0,180})/i);
   if (!match) return null;
 

@@ -112,8 +112,11 @@ function actionDamageFormula(action) {
   const raw = [
     action?.description?.value ?? action?.description,
     action?.system?.description?.value ?? action?.system?.description,
-    action?.item?.system?.description?.value ?? action?.item?.system?.description,
-    action?.item?.description?.value ?? action?.item?.description,
+    // One activation of a multi-activation item rolls its own damage, not another block's.
+    ...(action?.activation ? [action?.effectiveItem?.system?.description?.value] : [
+      action?.item?.system?.description?.value ?? action?.item?.system?.description,
+      action?.item?.description?.value ?? action?.item?.description,
+    ]),
   ].filter((value) => typeof value === "string").join(" ");
   const match = raw.match(/@Damage\[([^\][]+)(?:\[([^\]]+)\])?/i);
   if (!match) return null;

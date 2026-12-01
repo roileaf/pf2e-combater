@@ -320,7 +320,7 @@ export function scoreCandidate(context, action, siblingSpells = [], allSiblingAc
   // Once a day (or an hour, or 10 minutes): worth saving for when it matters, especially when it
   // isn't damage or healing (a +10 ft Speed bracelet is not this turn's best use of an action).
   const frequencyPer = String(systemValueOf(action?.item?.system?.frequency?.per ?? action?.frequency?.per) ?? "").toLowerCase()
-    || frequencyFromText(action?.item?.system?.description?.value ?? action?.description);
+    || frequencyFromText((action?.effectiveItem ?? action?.item)?.system?.description?.value ?? action?.description);
   if (/^(?:day|week|month|pt1h|pt10m|pt24h|hour|10 minutes)$/.test(frequencyPer)) {
     const impactful = ["damage", "save-damage", "area-damage", "multiattack", "healing"].includes(role);
     score -= impactful ? 10 : 30;
