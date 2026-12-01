@@ -1,10 +1,10 @@
 # Changelog
 
-## [2.11.5]
+## [3.0.0]
 
 ### Added
 
-- **D&D 5e support (early).** Combater now runs on the D&D 5e system (dnd5e 5.0+).
+- **D&D 5e support.** Combater now runs on the D&D 5e system (dnd5e 5.0+). It is still early: report what plays wrong. The wiki has a new [D&D 5e](https://github.com/roileaf/pf2e-combater/wiki/D%26D-5e) page.
   - **Tracker:** follows the 5e turn. You get one action, one bonus action, one reaction, and movement in feet; Dash adds your speed again. Chat cards, steps Combater runs and token moves all count, including things used straight from the sheet.
   - **Planner:** reads weapon attacks, spells, features and magic consumables from their activities. Unprepared spells, spent slots and used-up features show as unavailable.
   - **Auto-fill:** plans one action plus free movement. When something is worth it, the bonus action is added too, for example Guiding Bolt then Healing Word on a hurt ally.
@@ -48,6 +48,11 @@
     - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
     - **Light:** targeting an object, it no longer counts as a debuff.
     - **Attack shown as an Opportunity Attack:** an attack planned against an enemy out of reach could show in the plan as the Opportunity Attack made with the same weapon.
+
+## [2.11.5]
+
+### Added
+
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed
