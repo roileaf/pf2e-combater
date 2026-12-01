@@ -231,6 +231,8 @@ function targetingFor(item, activity, role, range) {
     areaSize: area?.size ?? null,
     // The shared area geometry's vocabulary: type and distance (radius, length or side).
     ...(area ? { type: sharedAreaType(area.type, units === "self"), distance: area.size } : {}),
+    // A 5e cone is as wide at its end as it is long: about 53 degrees, not PF2e's 90.
+    ...(area?.type === "cone" ? { angle: 53.13 } : {}),
     selfCentered: Boolean(area) && units === "self" && !["cone", "line"].includes(area.type),
     maxRange: range,
     targetCount: numeric(activity?.target?.affects?.count, area ? null : 1),

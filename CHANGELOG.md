@@ -41,7 +41,7 @@
     - **Player plans use only what the party knows.** An unknown AC or save is assumed typical for the creature's challenge: its CR once identified, otherwise the party's level.
     - **Damage defenses count:** vulnerability doubles a step's expected damage, resistance halves it, immunity zeroes it, and the reason says so ("Skeleton is vulnerable to bludgeoning: double damage."). The GM's plans read the sheet; players' plans read the revealed facts.
     - **Study (2024 rules)** is the 5e Recall Knowledge: an action that rolls the knowledge skill for the creature's type (Arcana, History, Nature or Religion) against DC 10 + CR and posts how it went; the GM reveals what was learned in Intel. It's worth planning when a creature is mostly unknown and the character is good at the skill. Undo removes the roll and the card.
-  - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches.
+  - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches. Running the step places the template exactly where the plan aimed it (tagged as dnd5e's own, named after the spell) and targets the creatures inside, with no second hand-placed template; undo removes it. Cones use the 5e width (as wide as they are long, about 53°).
   - **Naming:** in a 5e world the panel, keybinding, settings and notices say "Combater" (the package keeps its PF2e Combater title). The Intel window drops the PF2e-only parts there: Recall Knowledge wording, the Bands reveal style and attempt resets.
   - **Fixes on 5e:**
     - **Ready:** costs one action (it was two, the PF2e cost).

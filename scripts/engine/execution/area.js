@@ -4,6 +4,7 @@ import { buildAreaTimerEffectData, buildAreaTimerFlag, parseSpellDuration } from
 import { contextActorDocument } from "../actor-context.js";
 import { canvasTokenById, setTokenTargets, targetTokenId, tokenId } from "./targets.js";
 import { t } from "../../i18n.js";
+import { isDnd5e } from "../../system.js";
 
 function numeric(value, fallback = null) {
   const number = Number(value);
@@ -175,7 +176,8 @@ export async function prepareAreaExecution({ context, action, step, choices = {}
     if (region?.regionId) {
       const scene = (region.sceneId && globalThis.game?.scenes?.get?.(region.sceneId)) ?? globalThis.canvas?.scene ?? null;
       regionDocument = scene?.regions?.get?.(region.regionId) ?? null;
-      const timer = await createAreaTimer({ context, action, region });
+      // The timer is a PF2e effect; a 5e template stays until it's removed (or undone).
+      const timer = isDnd5e() ? null : await createAreaTimer({ context, action, region });
       regionOp = {
         kind: "region",
         regionId: region.regionId,
