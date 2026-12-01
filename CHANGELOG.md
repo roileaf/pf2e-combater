@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.3]
+
+### Fixed
+
+- **"Last action only" did nothing with "Hide Auto-fill from players" on.** With both settings on, Hide won and players never got the last-action suggestion. "Last action only" and "Last two actions only" now apply even when Hide is on; Hide still removes Auto-fill when the other setting is "Always".
+- **Minimal bar looked long under UI themes.** The bar is only as wide as its buttons, but some UI theme modules drew a border and background on the invisible window around it, so it showed as a long empty box. That window is now always invisible.
+
 ## [3.0.2]
 
 ### Fixed
