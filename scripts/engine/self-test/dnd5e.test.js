@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { actionBudget, quickenedEligible, turnActionPool } from "../action/budget.js";
 import { activationCost, dnd5eBudget, dnd5eTurnPool } from "../../systems/dnd5e/economy.js";
 import { activityRange, averageFormula, buildDnd5eCandidates, hitChance, saveFailChance } from "../../systems/dnd5e/actions.js";
-import { withDnd5eBonusActions } from "../../systems/dnd5e/planning.js";
+import { opportunityProvokers, withDnd5eBonusActions, withDnd5eOpportunityAttacks, withDnd5eTurnPasses } from "../../systems/dnd5e/planning.js";
 import { dnd5eSpent, readDnd5eChatAction } from "../../systems/dnd5e/tracker.js";
 import { executeDnd5eActivity, resourceRevertOp, resourceSnapshot, spellSlotFor } from "../../systems/dnd5e/execution.js";
-import { extraAttackCount, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
+import { extraAttackCount, linkedAttackWeapon, parseMultiattackSequence } from "../../systems/dnd5e/multiattack.js";
+import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
+import { readyCost } from "../../state/turn-controls.js";
 
 const previousGame = globalThis.game;
 
@@ -58,6 +60,7 @@ try {
   assert.equal(activationCost("reaction"), "reaction");
   assert.equal(activationCost("minute"), null, "minutes aren't a combat turn option");
   assert.equal(activationCost("legendary"), null, "legendary actions aren't taken on the creature's turn");
+  assert.equal(activationCost("special"), null, "special activations (Legendary Resistance, Arcane Recovery) are never planned");
 
   const pool = turnActionPool({ speed: 30, conditions: { slugs: [] } });
   assert.equal(pool.economy, "dnd5e");
@@ -235,7 +238,7 @@ try {
   assert.deepEqual(ops.filter((op) => op.kind === "chat").map((op) => op.messageId).toSorted(), ["msg-1", "msg-2"], "every card is undone");
   assert.deepEqual(ops.filter((op) => op.kind === "dnd5e-resources").map((op) => op.quantity), [19, 20], "last attack undoes first, ending at the starting quantity");
   let calls = 0;
-  const flaky = { id: "x", name: "Claws", system: { activities: new Map([["a", { use: async () => (calls++ === 0 ? { message: { id: "m1" } } : null) }]]) } };
+  const flaky = { id: "x", name: "Claws", system: { activities: new Map([["a", { type: "attack", use: async () => (calls++ === 0 ? { message: { id: "m1" } } : null) }]]) } };
   const partial = await executeDnd5eActivity({
     actor: { uuid: "Actor.x", system: {}, items: new Map([["x", flaky]]) }, step: {},
     action: { name: "Multiattack", targetingProfile: {}, dnd5e: { sequence: [{ itemId: "x", activityId: "a" }, { itemId: "x", activityId: "a" }] } },
@@ -251,10 +254,81 @@ try {
   assert.equal(dnd5eSpent([{ cost: 1, multiattack: 3 }, swing, swing, swing]).normal, 1, "a Multiattack covers the attacks it lists");
   assert.equal(readDnd5eChatAction({ type: "usage", system: { activation: { type: "action" }, activity: { uuid: "x", type: "attack" }, item: { name: "Claws", type: "weapon" } } }).weaponAttack, true);
 
+  // --- Opportunity attacks -------------------------------------------------------------------------
+  // Positions in feet on one row; distance is just |a - b|. The orc stands at 0 with 5 ft reach.
+  const orc = { id: "orc", name: "Orc", hpPercent: 1, conditions: { slugs: [] } };
+  const flat = (center, enemy) => Math.abs(center.x - (enemy.x ?? 0));
+  const threat = () => ({ reach: 5, expected: 6 });
+  const oaContext = { profile: { defenses: { ac: 15 } }, enemies: [orc] };
+  assert.deepEqual(opportunityProvokers(oaContext, { x: 5 }, { x: 30 }, { distance: flat, threat }).map((entry) => entry.name), ["Orc"], "leaving reach provokes");
+  assert.equal(opportunityProvokers(oaContext, { x: 30 }, { x: 5 }, { distance: flat, threat }).length, 0, "moving into reach doesn't");
+  assert.equal(opportunityProvokers(oaContext, { x: 5 }, { x: 5 }, { distance: flat, threat }).length, 0, "staying in reach doesn't");
+  assert.equal(opportunityProvokers({ ...oaContext, enemies: [{ ...orc, reactionBlocked: true }] }, { x: 5 }, { x: 30 }, { distance: flat, threat }).length, 0, "no reaction, no attack");
+  assert.equal(opportunityProvokers({ ...oaContext, enemies: [{ ...orc, conditions: { slugs: ["stunned"] } }] }, { x: 5 }, { x: 30 }, { distance: flat, threat }).length, 0, "incapacitated enemies don't react");
+
+  const move = { id: "dnd5e-move", source: "dnd5e-generic", slug: "stride", name: "Move", actionCost: 0, destination: { x: 30 }, score: 0 };
+  const shortbowShot = { id: "bow", name: "Shortbow", actionCost: 1, score: 30 };
+  const provokers = (origin, destination) => (origin?.x === 5 && destination?.x === 30 ? [{ id: "orc", name: "Orc", expected: 6 }] : []);
+  const backAway = { steps: [move, shortbowShot], score: 30 };
+  const stayAndHit = { steps: [{ id: "sword", name: "Scimitar", actionCost: 1, score: 40 }], score: 40 };
+  const oaStart = { token: { center: { x: 5, y: 0 } } };
+  const priced = withDnd5eOpportunityAttacks([backAway], oaStart, [], { provokers });
+  assert.equal(priced[0].score, 30 - 60, "the plan pays the opportunity attack's expected damage");
+  assert.match(priced[0].steps[0].reason, /provokes an opportunity attack from Orc/);
+  const disengaged = withDnd5eOpportunityAttacks([{ steps: [{ id: "dnd5e-disengage", name: "Disengage", actionCost: 1 }, move], score: -25 }], oaStart, [], { provokers });
+  assert.equal(disengaged[0].score, -25, "after Disengage the move is free");
+  const nimble = { id: "ne", name: "Nimble Escape: Disengage", actionCost: "bonus", available: true, score: -10 };
+  const escaped = withDnd5eOpportunityAttacks([backAway], oaStart, [nimble], { provokers });
+  assert.deepEqual(escaped[0].steps.map((step) => step.name), ["Nimble Escape: Disengage", "Move", "Shortbow"], "a bonus Disengage goes before the provoking move");
+  assert.equal(escaped[0].score, 30, "and the plan no longer pays the attack");
+  const bigHeal = { id: "hw", name: "Healing Word", actionCost: "bonus", available: true, score: 90 };
+  assert.deepEqual(withDnd5eOpportunityAttacks([backAway], oaStart, [nimble, bigHeal], { provokers })[0].steps.map((step) => step.name), ["Move", "Shortbow"],
+    "a bonus action worth more than the opportunity attack is kept instead of Disengaging");
+  const ranked = withDnd5eTurnPasses([backAway, stayAndHit], oaStart, [], { provokers });
+  assert.equal(ranked[0], stayAndHit, "plans are re-ranked after the opportunity attack is priced");
+  assert.equal(withDnd5eBonusActions(escaped, [bigHeal], { bonusActions: 1 })[0].steps.length, 3, "a plan whose bonus action went to Disengage gets no second one");
+
+  // --- Recharge -------------------------------------------------------------------------------------
+  const breath = spell({ id: "breath", name: "Fire Breath", level: 0, type: "save", damage: "16d6", save: "dex", dc: 21, affects: "creature" });
+  breath.type = "feat";
+  breath.system.uses = { max: 1, value: 1, recovery: [{ period: "recharge", formula: "5" }] };
+  const recharged = buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [breath] } } }).candidates.find((candidate) => candidate.name === "Fire Breath");
+  assert.equal(recharged.dnd5e.recharge, "5");
+  assert.ok(recharged.reasons.some((reason) => /Recharge 5–6/.test(reason)), "the plan says to use it while it's ready");
+  breath.system.uses.value = 0;
+  assert.ok(buildDnd5eCandidates({ ...context, actor: { document: { ...actor, items: [breath] } } }).rejected.some((entry) => entry.action.name === "Fire Breath"), "a spent recharge ability waits for dnd5e's recharge roll");
+
+  // --- Legendary actions ----------------------------------------------------------------------------
+  const tail = weapon({ id: "tailwpn", name: "Tail", toHit: 14, damage: "2d8 + 8", reach: 15 });
+  const tailAttack = { id: "tailatk", name: "Tail Attack", type: "feat", img: "", system: {
+    description: { value: "<p>The dragon makes a [[/item .tailwpn]]{tail} attack.</p>" },
+    activities: activities([{ id: "la", type: "utility", activation: { type: "legendary", value: 1 }, range: { units: "self" }, target: {} }]),
+  } };
+  const wing = { id: "wing", name: "Wing Attack (Costs 2 Actions)", type: "feat", img: "", system: {
+    description: { value: "<p>Each creature within 10 feet must succeed on a DC 22 Dexterity saving throw.</p>" },
+    activities: activities([{ id: "wa", type: "save", activation: { type: "legendary", value: 2 }, save: { ability: new Set(["dex"]), dc: { value: 22 } }, range: { units: "self" }, labels: { damages: [{ formula: "2d6 + 8" }] }, target: { template: { type: "radius", size: 10 } } }]),
+  } };
+  const dragonDoc = { id: "dragon", name: "Dragon", items: [tail, tailAttack, wing], system: { spells: {}, resources: { legact: { max: 3, value: 1, spent: 2 } } } };
+  assert.equal(legendaryPointsLeft(dragonDoc), 1);
+  assert.equal(linkedAttackWeapon(dragonDoc, tailAttack)?.id, "tailwpn", "Tail Attack makes the Tail's attack");
+  const dragonBuilt = buildDnd5eCandidates({ ...context, actor: { document: dragonDoc } });
+  const tailCandidate = [...dragonBuilt.candidates, ...dragonBuilt.approachable].find((candidate) => candidate.name === "Tail Attack");
+  assert.equal(tailCandidate.actionCost, "legendary");
+  assert.equal(tailCandidate.legendaryPoints, 1);
+  assert.deepEqual(tailCandidate.dnd5e.sequence.map((entry) => entry.itemId), ["tailatk", "tailwpn"], "post the feature (spends the point), then roll the attack");
+  assert.equal(tailCandidate.maxRange, 15, "it reaches as far as the tail");
+  assert.ok(dragonBuilt.rejected.some((entry) => entry.action.name === "Wing Attack (Costs 2 Actions)" && /2 legendary/.test(entry.reason)), "a 2-point action needs 2 points left");
+  assert.equal(withDnd5eBonusActions([{ steps: [], score: 0 }], [{ ...tailCandidate, score: 99 }], { bonusActions: 1 })[0].steps.length, 0, "legendary actions aren't part of the creature's own turn");
+  const legendaryBefore = resourceSnapshot({ uuid: "Actor.d", system: { spells: {}, resources: { legact: { spent: 0 } } } }, null, null);
+  const legendaryAfter = { ...legendaryBefore, legendarySpent: 1 };
+  assert.equal(resourceRevertOp(legendaryBefore, legendaryAfter).legendarySpent, 0, "undo gives the legendary point back");
+  assert.equal(readyCost(), 1, "Ready takes one action in 5e");
+
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };
   assert.equal(turnActionPool({}).normalActions, 3);
   assert.equal(turnActionPool({}).economy, undefined);
+  assert.equal(readyCost(), 2, "PF2e Ready stays two actions");
 } finally {
   if (previousGame === undefined) delete globalThis.game;
   else globalThis.game = previousGame;

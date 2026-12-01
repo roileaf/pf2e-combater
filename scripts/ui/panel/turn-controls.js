@@ -1,3 +1,4 @@
+import { isDnd5e } from "../../system.js";
 import { t, pf2eActionName } from "../../i18n.js";
 import { SETTINGS, componentEnabled, settingOrDefault } from "../../settings.js";
 import { isSocketReady } from "../../socket.js";
@@ -68,7 +69,9 @@ export function turnControlsView(context, combat = globalThis.game?.combat, user
     controlsCurrent, canEnd: controlsCurrent && connected, canDelay, canReady,
     canOpenMenu: controlsCurrent,
     delayDetail: canDelay ? t("TurnControls.DelayDetail", "Leave initiative; jump back in after any creature's turn.") : delayReason,
-    readyDetail: canReady ? t("TurnControls.ReadyDetail", "2 actions: act on a trigger before your next turn.") : readyReason,
+    readyDetail: canReady ? (isDnd5e()
+      ? t("Dnd5e.ReadyDetail", "Your action: react to a trigger before your next turn.")
+      : t("TurnControls.ReadyDetail", "2 actions: act on a trigger before your next turn.")) : readyReason,
     endHint: connected
       ? t("TurnControls.EndHint", "End {name}'s current turn.", { name: turnCombatantName(active, user) })
       : delayReason,
@@ -77,6 +80,7 @@ export function turnControlsView(context, combat = globalThis.game?.combat, user
       : t("TurnControls.End", "End turn"),
     moreLabel: t("TurnControls.More", "More turn options"),
     delayLabel: t("TurnControls.Delay", "Delay"),
+    readyLetter: isDnd5e() ? "A" : "",
     readyLabel: t("TurnControls.Ready", "Ready"),
     jumpInLabel: t("TurnControls.Rejoin", "Jump in"),
     waitingLabel: !waiting ? ""

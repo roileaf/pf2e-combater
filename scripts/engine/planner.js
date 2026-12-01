@@ -1,5 +1,5 @@
 import { actionBudget, quickenedEligible } from "./action/budget.js";
-import { withDnd5eBonusActions } from "../systems/dnd5e/planning.js";
+import { withDnd5eTurnPasses } from "../systems/dnd5e/planning.js";
 import { slugify as normalizeSlug } from "./action/text.js";
 import { combineConfidence } from "./confidence.js";
 import { normalizedActionFacts } from "./action/facts.js";
@@ -1266,7 +1266,7 @@ function cachedMoveDestination(projectedContext, target, speed, reach) {
 export function buildTurnPlans(context, candidates, options = {}) {
   const plans = buildTurnPlansForEconomy(context, candidates, options);
   if (actionBudget(context).economy !== "dnd5e") return plans;
-  return withDnd5eBonusActions(plans, candidates, {
+  return withDnd5eTurnPasses(plans, context, candidates, {
     bonusActions: actionBudget(context).bonusActions,
     reservedSteps: options.reservedSteps ?? [],
   });

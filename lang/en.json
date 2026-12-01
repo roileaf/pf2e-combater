@@ -651,7 +651,8 @@
         "one": "Action",
         "bonus": "Bonus Action",
         "free": "Free",
-        "reaction": "Reaction"
+        "reaction": "Reaction",
+        "legendary": "Legendary"
       }
     },
     "Summary": {
@@ -2112,7 +2113,21 @@
       "AttacksReason": "{count} attacks at {chance}% to hit {name}, about {damage} damage.",
       "MultiattackName": "{name} ({attacks})",
       "AttacksMade": "{name}: {count} attacks.",
-      "AttacksPartial": "{name}: {made} of {count} attacks, then stopped ({reason})."
+      "AttacksPartial": "{name}: {made} of {count} attacks, then stopped ({reason}).",
+      "RechargeReason": "Recharge {range}: use it while it's ready.",
+      "NoLegendaryPoints": "Needs {points} legendary action points.",
+      "ProvokesReason": "Leaving reach provokes an opportunity attack from {names}.",
+      "DisengageFirst": "Disengage first: moving away won't provoke.",
+      "LegendaryChip": "Legendary {left}/{max}",
+      "LegendaryHint": "Legendary action points. Spend them at the end of other creatures' turns; they come back when this creature's turn ends.",
+      "LegendaryOver": "Not enough legendary action points left.",
+      "AreaReasonOne": "Catches {name}, about {damage} damage.",
+      "AreaReason": "Catches {count} enemies, about {damage} damage in all.",
+      "AreaAllyOne": "Also catches an ally.",
+      "AreaAllies": "Also catches {count} allies.",
+      "UsedPartial": "{name}: stopped part way ({reason}).",
+      "ReadyNeedsAction": "Ready needs your action.",
+      "ReadyDetail": "Your action: react to a trigger before your next turn."
     }
   }
 }

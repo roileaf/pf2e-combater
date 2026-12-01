@@ -120,3 +120,13 @@ export function multiattackSequence(actor, item) {
   const byId = new Map(weapons.map((weapon) => [weapon.id, weapon]));
   return ids.map((id) => byId.get(id)).filter(Boolean);
 }
+
+// The one weapon a feature's text makes an attack with ("The dragon makes a [[/item .x]]{tail}
+// attack."), or null when it names none or several.
+export function linkedAttackWeapon(actor, item) {
+  const weapons = attackWeapons(actor).filter((weapon) => weapon.id !== item?.id);
+  const text = tokenizeMultiattackText(item?.system?.description?.value, weapons);
+  if (!/\battack/i.test(text)) return null;
+  const ids = [...new Set([...text.matchAll(/@(\w+)@/g)].map((match) => match[1]))];
+  return ids.length === 1 ? weapons.find((weapon) => weapon.id === ids[0]) ?? null : null;
+}

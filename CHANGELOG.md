@@ -11,7 +11,21 @@
   - **Scoring:** uses chance to hit against AC, the chance a target fails its save, and average damage or healing.
   - **Running steps:** goes through the system's own activity use, so slots, uses, templates and chat cards (and midi-qol, if you use it) behave as from the sheet. Spells are cast from the lowest slot that works; Shift-click opens the cast dialog to upcast. Undo restores the slots and uses a step spent and deletes its card.
   - **Extra Attack and Multiattack:** an Attack step makes all its attacks. A fighter with Extra Attack swings twice. A monster's Multiattack is read from its text, for example "one with its bite and two with its claws", and becomes one step that makes each attack, using only the first option when the text offers alternatives. Undo removes every card and restores ammunition. Attacks clicked on the sheet are grouped the same way: both Extra Attack swings, or a Multiattack card and the attacks it lists, cost one action.
-  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, reactions in plans, opportunity attacks, recharge abilities and legendary actions.
+  - **Opportunity attacks:**
+    - **Moving away:** a planned Move that leaves an enemy's reach says who will get an opportunity attack, and the plan pays that enemy's expected damage. Enemies that can't react (incapacitated, reaction used) don't count.
+    - **Disengage:** a Move after Disengage is free. A bonus action Disengage (Cunning Action, Nimble Escape) is slotted in front of the move when it's worth more than the bonus action it replaces.
+  - **Recharge abilities:** Fire Breath and the like are preferred while charged. When spent, they wait for dnd5e's own recharge roll at the start of the creature's turn.
+  - **Legendary actions:**
+    - **Where to find them:** a Legendary tab in Browse, and a "Legendary 3/3" points counter in the tracker.
+    - **Points:** a 2-point action needs 2 points left.
+    - **Attacks:** a feature that only makes an attack, like Tail Attack, posts the feature (spending the points), then rolls that weapon's attack.
+    - **Undo and your turn:** undo gives the points back. Using one on another creature's turn doesn't touch that creature's actions.
+  - **Area spells and breath weapons:** aimed with the same placement search as PF2e. The plan counts the enemies and allies an area actually catches.
+  - **Fixes on 5e:**
+    - **Ready:** costs one action (it was two, the PF2e cost).
+    - **Out-of-turn features:** Legendary Resistance and Arcane Recovery no longer show up as free steps.
+    - **Light:** targeting an object, it no longer counts as a debuff.
+  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, reactions in plans (Shield, Uncanny Dodge), and automatic legendary action suggestions at the end of each turn (they are listed, scored, in the Legendary tab).
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed

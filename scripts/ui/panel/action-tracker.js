@@ -1,4 +1,5 @@
 import { systemAsset } from "../../system.js";
+import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { adjustTrackedActions, setQuickenedAllowance } from "../../state/action-tracker.js";
 import { reactionUsed, turnIdentity } from "../../state/turn-controls.js";
 import { awaitingFirstTurn, reactionBlock } from "../../rules/reaction-block.js";
@@ -91,6 +92,18 @@ export function trackerReactionView(context) {
   };
 }
 
+// Legendary action points (for creatures that have them), spent between other creatures' turns.
+function legendaryView(actor) {
+  const max = Number(actor?.system?.resources?.legact?.max) || 0;
+  if (!max) return null;
+  const left = legendaryPointsLeft(actor);
+  return {
+    left, max,
+    label: t("Dnd5e.LegendaryChip", "Legendary {left}/{max}", { left, max }),
+    hint: t("Dnd5e.LegendaryHint", "Legendary action points. Spend them at the end of other creatures' turns; they come back when this creature's turn ends."),
+  };
+}
+
 // D&D 5e: an action pip, a bonus action pip, the reaction glyph and the feet of movement left.
 function dnd5eTrackerView(context, tracker) {
   const { budget, pool } = tracker;
@@ -114,6 +127,7 @@ function dnd5eTrackerView(context, tracker) {
     canRefund: editable && budget.normalActions < pool.normalActions,
     canSpendBonus: editable && (budget.bonusActions ?? 0) > 0,
     canRefundBonus: editable && (budget.bonusActions ?? 0) < (pool.bonusActions ?? 0),
+    legendary: legendaryView(actor),
     movement: {
       left: budget.movementFeet ?? 0,
       total: pool.movementFeet ?? 0,

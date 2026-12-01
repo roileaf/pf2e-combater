@@ -66,6 +66,7 @@ function actionCostLabel(cost) {
 function actionGlyph(cost) {
   if (cost === "reaction") return "R";
   if (cost === "bonus") return "B";
+  if (cost === "legendary") return "L";
   if (cost === 0 || cost === "free") return "F";
   return String(Math.max(1, Math.min(3, Number(cost) || 1)));
 }
@@ -80,7 +81,7 @@ const ACTION_GLYPH_ICONS = {
 };
 
 // D&D 5e has no action-cost art of its own: the module ships lettered badges.
-const DND5E_GLYPH_ICONS = { 1: "action", 2: "action", 3: "action", B: "bonus", R: "reaction", F: "free" };
+const DND5E_GLYPH_ICONS = { 1: "action", 2: "action", 3: "action", B: "bonus", R: "reaction", F: "free", L: "legendary" };
 
 function dnd5eAsset(name) {
   return `modules/${MODULE_ID}/media/dnd5e/${name}.svg`;

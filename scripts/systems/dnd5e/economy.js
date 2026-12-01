@@ -6,6 +6,26 @@
 
 export const BONUS_COST = "bonus";
 export const REACTION_COST = "reaction";
+// Legendary actions are taken at the end of another creature's turn and spend legendary action
+// points (resources.legact), not the creature's own action economy.
+export const LEGENDARY_COST = "legendary";
+
+export function isLegendaryCost(cost) {
+  return cost === LEGENDARY_COST;
+}
+
+// Points a legendary activity costs ("Wing Attack (Costs 2 Actions)").
+export function legendaryPoints(activity) {
+  return Math.max(1, Number(activity?.activation?.value) || 1);
+}
+
+export function legendaryPointsLeft(actor) {
+  const legact = actor?.system?.resources?.legact;
+  const max = Number(legact?.max) || 0;
+  if (!max) return 0;
+  const value = Number(legact?.value);
+  return Number.isFinite(value) ? Math.max(0, value) : Math.max(0, max - (Number(legact?.spent) || 0));
+}
 
 // Conditions that leave a creature unable to take actions or reactions (5e "Incapacitated" and the
 // conditions that include it).
@@ -35,9 +55,8 @@ export function activationCost(type) {
     case "action": return 1;
     case "bonus": return BONUS_COST;
     case "reaction": return REACTION_COST;
-    case "special":
-    case "none":
-    case "": return 0;
+    // "Special" and no activation are passives or out-of-turn features (Legendary Resistance,
+    // Arcane Recovery): never a planned step.
     // Legendary and lair actions are taken outside the creature's own turn.
     default: return null;
   }

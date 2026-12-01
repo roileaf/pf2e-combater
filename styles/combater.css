@@ -6807,3 +6807,8 @@
   font-size: 11px; color: #9fc7e8; white-space: nowrap;
 }
 .pf2e-combater .combater-tracker-movement.is-spent { color: #4a5560; }
+.pf2e-combater .combater-tracker-legendary {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+  font-size: 11px; color: #e8c46f; white-space: nowrap;
+}
+.pf2e-combater .combater-tracker-legendary.is-spent { color: #6e6450; }

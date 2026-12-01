@@ -26,6 +26,8 @@ export function resourceSnapshot(actor, item, activity) {
     itemId: item?.id ?? null,
     activityId: activity?.id ?? null,
     spells,
+    // Legendary action points spent (dnd5e counts them up on the actor).
+    legendarySpent: actor?.system?.resources?.legact?.spent ?? null,
     itemUses: item?.system?.uses?.spent ?? null,
     activityUses: activity?.uses?.spent ?? null,
     quantity: item?.system?.quantity ?? null,
@@ -36,6 +38,7 @@ function changedResources(before, after) {
   const spells = Object.fromEntries(Object.entries(before.spells).filter(([key, value]) => after.spells[key] !== value));
   return {
     spells,
+    legendarySpent: before.legendarySpent !== after.legendarySpent ? before.legendarySpent : null,
     itemUses: before.itemUses !== after.itemUses ? before.itemUses : null,
     activityUses: before.activityUses !== after.activityUses ? before.activityUses : null,
     quantity: before.quantity !== after.quantity ? before.quantity : null,
@@ -44,7 +47,8 @@ function changedResources(before, after) {
 
 export function resourceRevertOp(before, after) {
   const changed = changedResources(before, after);
-  const any = Object.keys(changed.spells).length || changed.itemUses !== null || changed.activityUses !== null || changed.quantity !== null;
+  const any = Object.keys(changed.spells).length || changed.itemUses !== null || changed.activityUses !== null
+    || changed.quantity !== null || changed.legendarySpent !== null;
   if (!any) return null;
   return { kind: "dnd5e-resources", actorUuid: before.actorUuid, itemId: before.itemId, activityId: before.activityId, ...changed };
 }
@@ -54,6 +58,7 @@ export async function revertDnd5eResources(op, { actor: scopeActor = null } = {}
   if (!actor) return;
   const actorUpdate = {};
   for (const [key, value] of Object.entries(op.spells ?? {})) actorUpdate[`system.spells.${key}.value`] = value;
+  if (op.legendarySpent !== null && op.legendarySpent !== undefined) actorUpdate["system.resources.legact.spent"] = op.legendarySpent;
   if (Object.keys(actorUpdate).length) await actor.update(actorUpdate);
   const item = actor.items?.get?.(op.itemId);
   if (!item) return;
@@ -140,11 +145,17 @@ export async function executeDnd5eActivity({ actor, step, action, event = null, 
   const targetPatch = target ? { targetTokenIds: target.ids ?? [target.id], targetLabel: target.label } : {};
   const revert = chatActionRevert({ message: messages[0] ?? null }, action, { target });
   const extraChat = messages.slice(1).map((message) => ({ kind: "chat", messageId: message.id ?? message._id })).filter((op) => op.messageId);
-  const result = uses.length > 1
+  // Only attack activities count as attacks: a legendary Tail Attack posts its feature, then one attack.
+  const isAttack = ({ activity }) => activity?.type === "attack";
+  const plannedAttacks = uses.filter(isAttack).length;
+  const madeAttacks = uses.slice(0, results.length).filter(isAttack).length;
+  const result = plannedAttacks > 1
     ? stoppedAt === null
-      ? t("Dnd5e.AttacksMade", "{name}: {count} attacks.", { name: action?.name ?? "", count: results.length })
-      : t("Dnd5e.AttacksPartial", "{name}: {made} of {count} attacks, then stopped ({reason}).", { name: action?.name ?? "", made: results.length, count: uses.length, reason: failure })
-    : t("Dnd5e.Used", "{name} used.", { name: action?.name ?? uses[0].name });
+      ? t("Dnd5e.AttacksMade", "{name}: {count} attacks.", { name: action?.name ?? "", count: madeAttacks })
+      : t("Dnd5e.AttacksPartial", "{name}: {made} of {count} attacks, then stopped ({reason}).", { name: action?.name ?? "", made: madeAttacks, count: plannedAttacks, reason: failure })
+    : stoppedAt !== null
+      ? t("Dnd5e.UsedPartial", "{name}: stopped part way ({reason}).", { name: action?.name ?? uses[0].name, reason: failure })
+      : t("Dnd5e.Used", "{name} used.", { name: action?.name ?? uses[0].name });
   let execution = {
     status: "done",
     patch: executionPatch({ ...patch, ...targetPatch }, "done", {

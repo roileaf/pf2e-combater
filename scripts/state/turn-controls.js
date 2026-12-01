@@ -1,3 +1,4 @@
+import { isDnd5e } from "../system.js";
 import { systemId } from "../system.js";
 import { MODULE_ID } from "../constants.js";
 import { collectionValues } from "../foundry-data.js";
@@ -12,6 +13,11 @@ import { reactionsBeforeFirstTurn } from "../settings.js";
 export const DELAY_FLAG = "delayedTurn";
 export const READY_FLAG = "readiedAction";
 export const READY_COST = 2;
+
+// Ready is a 2-action activity in PF2e and a single action in D&D 5e.
+export function readyCost() {
+  return isDnd5e() ? 1 : READY_COST;
+}
 export const REACTION_FLAG = "reactionUsed";
 export const REACTION_CHECKER_ID = "pf2e-reaction";
 export const SUNDRY_ID = "sundry";
@@ -194,8 +200,10 @@ export function readyUnavailableReason(combat) {
   if (blocker) return t("TurnControls.CannotReady", "{condition} prevents Ready.", { condition: blocker });
   const context = trackedActionContext({ combat, combatant: active, actor: active.actor }, { combat });
   if (!context.actionTracker) return t("TurnControls.TrackerRequired", "Wait for the turn's action tracker to initialize.");
-  if (actionBudget(context).normalActions < READY_COST) {
-    return t("TurnControls.ReadyNeedsActions", "Ready needs 2 actions remaining.");
+  if (actionBudget(context).normalActions < readyCost()) {
+    return isDnd5e()
+      ? t("Dnd5e.ReadyNeedsAction", "Ready needs your action.")
+      : t("TurnControls.ReadyNeedsActions", "Ready needs 2 actions remaining.");
   }
   return "";
 }

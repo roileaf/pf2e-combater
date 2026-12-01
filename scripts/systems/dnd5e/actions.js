@@ -6,11 +6,12 @@
 // for the most hurt ally, and a few defensive heuristics. It replaces PF2e's scorer on dnd5e.
 
 import { canAttackTarget, contextAllies, contextEnemies } from "../../engine/target-pool.js";
+import { scoredAreaPlacement } from "../../engine/scoring/area.js";
 import { contextActorDocument } from "../../engine/actor-context.js";
 import { collectionValues } from "../../foundry-data.js";
 import { t } from "../../i18n.js";
-import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, REACTION_COST } from "./economy.js";
-import { extraAttackCount, isMultiattackItem, multiattackSequence } from "./multiattack.js";
+import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
+import { extraAttackCount, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
 
 export const DND5E_SOURCE = "dnd5e-activity";
 export const DND5E_GENERIC_SOURCE = "dnd5e-generic";
@@ -53,7 +54,7 @@ function activityFormulas(activity) {
   return collectionValues(parts).map((part) => part?.formula ?? (part?.number && part?.denomination ? `${part.number}d${part.denomination}${part.bonus ? `+${part.bonus}` : ""}` : null)).filter(Boolean);
 }
 
-function averageActivityAmount(activity) {
+export function averageActivityAmount(activity) {
   if (activity?.type === "heal") {
     const formula = activity?.labels?.damages?.[0]?.formula ?? activity?.healing?.formula;
     return averageFormula(formula);
@@ -183,11 +184,24 @@ function activityRole(item, activity) {
   const type = activity?.type;
   if (type === "heal") return "healing";
   if (type === "attack") return "damage";
-  if (type === "save") return activityFormulas(activity).length ? "save-damage" : "debuff";
+  if (type === "save") {
+    if (activityFormulas(activity).length) return "save-damage";
+    // A save that targets an object or a space (Light) isn't a debuff on a creature.
+    return ["object", "space"].includes(String(activity?.target?.affects?.type ?? "")) ? "utility" : "debuff";
+  }
   if (type === "damage") return activityFormulas(activity).length ? "damage" : "utility";
   if (type === "summon") return "summon";
   if (type === "utility" && DEFENSIVE_UTILITY.test(item?.name ?? "")) return "buff";
   return "utility";
+}
+
+// dnd5e template shape -> the area type the shared placement code understands.
+function sharedAreaType(shape, fromSelf) {
+  if (shape === "cone") return "cone";
+  if (["line", "wall"].includes(shape)) return "line";
+  if (["cube", "square"].includes(shape)) return "cube";
+  // sphere, radius, cylinder, circle: an emanation around the creature, else a burst where aimed.
+  return fromSelf ? "emanation" : "burst";
 }
 
 function targetingFor(item, activity, role, range) {
@@ -204,7 +218,9 @@ function targetingFor(item, activity, role, range) {
     area: Boolean(area),
     areaShape: area?.type ?? null,
     areaSize: area?.size ?? null,
-    selfCentered: Boolean(area) && units === "self",
+    // The shared area geometry's vocabulary: type and distance (radius, length or side).
+    ...(area ? { type: sharedAreaType(area.type, units === "self"), distance: area.size } : {}),
+    selfCentered: Boolean(area) && units === "self" && !["cone", "line"].includes(area.type),
     maxRange: range,
     targetCount: numeric(activity?.target?.affects?.count, area ? null : 1),
   };
@@ -241,16 +257,49 @@ function scoreAttack(candidate, enemies) {
   return best;
 }
 
-function scoreSave(candidate, enemies) {
+// Who an area catches from where the creature stands: the shared placement search picks the aim.
+// Null when the board has no positions (tests, scene-less combats).
+function areaPlacementFor(candidate, context, enemies) {
+  if (!candidate.targetingProfile?.area || !context?.token?.center) return null;
+  if (!enemies.every((enemy) => enemy?.center ?? enemy?.token?.center)) return null;
+  return scoredAreaPlacement(candidate, context, {
+    enemyValues: enemies,
+    allyValues: contextAllies(context),
+    maxCastRange: candidate.targetingProfile.selfCentered || ["cone", "line"].includes(candidate.targetingProfile.type)
+      ? 0 : candidate.targetingProfile.maxRange,
+  });
+}
+
+function scoreSave(candidate, enemies, context = null) {
   const dc = candidate.dnd5e.saveDc;
   const ability = candidate.dnd5e.saveAbilities[0] ?? "dex";
   const average = candidate.averageDamage;
   const halfOnSave = candidate.role === "save-damage";
+  const expectedOn = (enemy) => average * (saveFailChance(dc, targetSaveBonus(enemy, ability)) * (halfOnSave ? 0.5 : 1) + (halfOnSave ? 0.5 : 0));
+  const placement = areaPlacementFor(candidate, context, enemies);
+  if (placement) {
+    if (!placement.enemies.length) return null;
+    const caught = placement.enemies;
+    const expected = caught.reduce((sum, enemy) => sum + expectedOn(enemy), 0);
+    // Friendly fire: allies caught pay the same expected damage, weighted up.
+    const friendly = placement.allies.reduce((sum, ally) => sum + average * 0.6, 0);
+    const control = candidate.role === "debuff" ? caught.reduce((sum, enemy) => sum + 25 * saveFailChance(dc, targetSaveBonus(enemy, ability)), 0) : 0;
+    const lead = caught[0];
+    return {
+      enemy: lead,
+      score: (expected - friendly * 1.5) * POINTS_PER_HP + control,
+      chance: saveFailChance(dc, targetSaveBonus(lead, ability)),
+      expected,
+      areaHits: caught.length,
+      alliesHit: placement.allies.length,
+      placement,
+    };
+  }
   const hits = candidate.targetingProfile.area ? Math.max(1, Math.min(enemies.length, areaHitEstimate(candidate))) : 1;
   let best = null;
   for (const enemy of enemies) {
     const fail = saveFailChance(dc, targetSaveBonus(enemy, ability));
-    const expected = average * (fail + (halfOnSave ? (1 - fail) * 0.5 : 0)) * hits;
+    const expected = expectedOn(enemy) * hits;
     const controlValue = candidate.role === "debuff" ? 25 * fail : 0;
     const score = expected * POINTS_PER_HP + controlValue + (1 - hpPercent(enemy)) * 6;
     if (!best || score > best.score) best = { enemy, score, chance: fail, expected };
@@ -281,6 +330,8 @@ function scoreHealing(candidate, context) {
 }
 
 function resourceCost(candidate) {
+  // Legendary points come back every round; recharge abilities are handled on their own.
+  if (candidate.actionCost === LEGENDARY_COST || candidate.dnd5e.recharge) return 0;
   const level = candidate.dnd5e.spellLevel;
   if (level === null || level === undefined) return candidate.dnd5e.limitedUses ? 6 : 0;
   return level === 0 ? 0 : 6 * level;
@@ -303,6 +354,7 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false 
   let score = 0;
   let target = null;
   let needsApproach = false;
+  let areaPlacement = null;
 
   switch (candidate.role) {
     case "damage":
@@ -318,8 +370,9 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false 
       needsApproach = !reachable.length && enemies.length > 0;
       const best = candidate.dnd5e.attackBonus !== null && candidate.activityType === "attack"
         ? scoreAttack(candidate, pool)
-        : candidate.dnd5e.saveDc !== null ? scoreSave(candidate, pool) : scoreAttack({ ...candidate, dnd5e: { ...candidate.dnd5e, attackBonus: 99 } }, pool);
+        : candidate.dnd5e.saveDc !== null ? scoreSave(candidate, pool, reachable.length ? context : null) : scoreAttack({ ...candidate, dnd5e: { ...candidate.dnd5e, attackBonus: 99 } }, pool);
       if (!best) return { ...candidate, score: BLOCKED_SCORE, reason: t("Dnd5e.NoEnemy", "No enemy to target.") };
+      areaPlacement = best.placement ?? null;
       score = best.score;
       target = targetReference(best.enemy, "enemy");
       if (candidate.activityType === "attack" && best.attacks > 1) {
@@ -330,6 +383,15 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false 
         reasons.push(t("Dnd5e.AttackReason", "{chance}% to hit {name}, about {damage} damage.", {
           chance: Math.round(best.chance * 100), name: best.enemy.name, damage: Math.round(best.expected),
         }));
+      } else if (candidate.dnd5e.saveDc !== null && best.areaHits) {
+        reasons.push(best.areaHits === 1
+          ? t("Dnd5e.AreaReasonOne", "Catches {name}, about {damage} damage.", { name: best.enemy.name, damage: Math.round(best.expected) })
+          : t("Dnd5e.AreaReason", "Catches {count} enemies, about {damage} damage in all.", { count: best.areaHits, damage: Math.round(best.expected) }));
+        if (best.alliesHit) {
+          reasons.push(best.alliesHit === 1
+            ? t("Dnd5e.AreaAllyOne", "Also catches an ally.")
+            : t("Dnd5e.AreaAllies", "Also catches {count} allies.", { count: best.alliesHit }));
+        }
       } else if (candidate.dnd5e.saveDc !== null) {
         reasons.push(t("Dnd5e.SaveReason", "{chance}% that {name} fails the save.", { chance: Math.round(best.chance * 100), name: best.enemy.name }));
       } else {
@@ -360,6 +422,11 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false 
   }
 
   score -= resourceCost(candidate);
+  // A recharge ability may not come back for rounds: use it while it's charged.
+  if (candidate.dnd5e.recharge && score > 0) {
+    score += 12;
+    reasons.push(t("Dnd5e.RechargeReason", "Recharge {range}: use it while it's ready.", { range: `${candidate.dnd5e.recharge}${Number(candidate.dnd5e.recharge) < 6 ? "–6" : ""}` }));
+  }
   // Concentration: casting a second concentration spell ends the first.
   if (candidate.dnd5e.concentration && context?.dnd5e?.concentrating) {
     score -= 25;
@@ -367,6 +434,15 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false 
   }
   return {
     ...candidate,
+    ...(areaPlacement ? {
+      activityProfile: {
+        ...(candidate.activityProfile ?? {}),
+        areaHitCount: areaPlacement.enemies.length,
+        areaPlacementCenter: areaPlacement.areaPlacementCenter,
+        areaPlacementAimPoint: areaPlacement.areaPlacementAimPoint,
+        areaPlacementOptions: areaPlacement.areaPlacementOptions,
+      },
+    } : {}),
     score,
     needsApproach,
     reason: reasons[0] ?? "",
@@ -388,26 +464,43 @@ function isCombatItem(item) {
   return false;
 }
 
+function rechargeOf(item, activity) {
+  for (const uses of [activity?.uses, item?.system?.uses]) {
+    const recovery = collectionValues(uses?.recovery).find((entry) => entry?.period === "recharge");
+    if (recovery) return String(recovery.formula ?? "6");
+  }
+  return null;
+}
+
 function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
-  const actionCost = activationCost(activity?.activation?.type);
+  const legendary = activity?.activation?.type === "legendary";
+  const actionCost = legendary ? LEGENDARY_COST : activationCost(activity?.activation?.type);
   if (actionCost === null) return null;
   const role = activityRole(item, activity);
   const range = activityRange(item, activity);
   const isSpell = item.type === "spell";
   const isWeaponAttack = activity.type === "attack" && activity.attack?.type?.classification === "weapon";
-  const availability = isSpell ? spellAvailability(actor, item) : usesAvailability(item, activity);
+  const points = legendary ? legendaryPoints(activity) : 0;
+  const availability = isSpell ? spellAvailability(actor, item)
+    : legendary && legendaryPointsLeft(actor) < points
+      ? { available: false, reason: t("Dnd5e.NoLegendaryPoints", "Needs {points} legendary action points.", { points }) }
+      : usesAvailability(item, activity);
+  // A legendary feature that only makes an attack ("Tail Attack: the dragon makes a tail attack")
+  // posts itself (spending the points), then makes that weapon's attack, and is scored as it.
+  const legendaryWeapon = legendary && activity.type === "utility" ? linkedAttackWeapon(actor, item) : null;
   const ready = weaponReady(item);
   const average = averageActivityAmount(activity);
   const name = multiple && activity.name ? `${item.name}: ${activity.name}` : item.name;
   const spellLevel = isSpell ? numeric(item.system?.level, 0) : null;
   const concentration = Boolean(item.system?.properties?.has?.("concentration") || item.system?.duration?.concentration);
-  return {
+  const candidate = {
     id: `dnd5e-${item.id}-${activity.id}`,
     name,
     slug: slugify(item.name),
     img: item.img,
     actionCost,
-    actionType: actionCost === BONUS_COST ? "bonus" : actionCost === REACTION_COST ? "reaction" : actionCost === 0 ? "free" : "action",
+    actionType: legendary ? "legendary" : actionCost === BONUS_COST ? "bonus" : actionCost === REACTION_COST ? "reaction" : actionCost === 0 ? "free" : "action",
+    ...(legendary ? { legendaryPoints: points } : {}),
     source: DND5E_SOURCE,
     confidence: "medium",
     executable: "dnd5e-activity",
@@ -446,6 +539,33 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
       spellLevel,
       concentration,
       limitedUses: numeric(item.system?.uses?.max, 0) > 0,
+      recharge: rechargeOf(item, activity),
+    },
+  };
+  if (!legendaryWeapon) return candidate;
+  const weaponRange = activityRange(legendaryWeapon.item, legendaryWeapon.activity);
+  const weaponAverage = averageActivityAmount(legendaryWeapon.activity);
+  const bonus = attackBonus(legendaryWeapon.activity);
+  return {
+    ...candidate,
+    activityType: "attack",
+    role: "damage",
+    attackTrait: true,
+    isRanged: legendaryWeapon.ranged,
+    range: { max: weaponRange, increment: weaponRange },
+    maxRange: weaponRange,
+    averageDamage: weaponAverage,
+    damageProfile: { average: weaponAverage },
+    targetingProfile: { enemy: true, ally: false, self: false, area: false, maxRange: weaponRange, targetCount: 1 },
+    dnd5e: {
+      ...candidate.dnd5e,
+      attackBonus: bonus,
+      attackProfile: [{ bonus, average: weaponAverage }],
+      // The legendary feature first (it spends the points), then the attack it makes.
+      sequence: [
+        { itemId: item.id, activityId: activity.id, name: item.name },
+        { itemId: legendaryWeapon.item.id, activityId: legendaryWeapon.activity.id, name: legendaryWeapon.name },
+      ],
     },
   };
 }
