@@ -3,7 +3,7 @@
 [![Latest Version](https://img.shields.io/github/v/release/roileaf/pf2e-combater?display_name=tag&sort=semver&label=Latest%20Version)](https://github.com/roileaf/pf2e-combater/releases/latest)
 [![GitHub all releases](https://img.shields.io/github/downloads/roileaf/pf2e-combater/total)](https://github.com/roileaf/pf2e-combater/releases)
 
-PF2e Combater is three tools for Pathfinder 2e combat in Foundry VTT, in one small window. It also runs on Starfinder 2e and, from 3.0.0, on D&D 5e (see [D&D 5e](#dd-5e)).
+Combater is three tools for Pathfinder 2e combat in Foundry VTT, in one small window. It also runs on Starfinder 2e and, from 3.0.0, on D&D 5e (see [D&D 5e](#dd-5e)).
 
 - **🎯 Action tracker.** Counts the actions and reactions each creature spends, from chat cards, rolls and token movement. Handles Slowed, Stunned and Quickened, and runs **End turn**, **Delay** and **Ready**.
 - **🧭 Turn planner and executioner.** Reads the creature's real options and the battlefield, builds a turn that fits its actions, previews it on the canvas, and runs it step by step with undo.
