@@ -1,11 +1,9 @@
 # Changelog
 
-## [3.0.1]
+## [3.0.2]
 
 ### Fixed
 
-- **D&D 5e area spells landed in the wrong place.** Running a planned area spell (Fireball, Burning Hands, a breath weapon) placed Combater's template at the planned spot, then dnd5e asked for a second one to be dragged by hand, and the spell hit only the one planned target. Now the template is placed once, exactly where the plan aimed it (named after the spell and tagged as dnd5e's own), every creature inside is targeted, and undo removes it.
-- **D&D 5e cones were too wide.** Cones were planned and drawn at PF2e's 90°; they now use the 5e width (as wide as they are long, about 53°).
 - **D&D 5e cube spells were never planned.** Thunderwave, Web, Faerie Fire and other cubes always found no targets. They're now placed on the grid: a cube "from self" touches the caster's space without covering it, and one cast at range is placed within range. The plan's spot carries to the step.
 - **Spirit Guardians and similar auras scored as useless.** The cast only draws the aura while the damage is on a second activity, so it read as a utility. It's now priced with that damage (sparing allies when the spell lets you), and the damage activity is no longer offered on its own.
 - **D&D 5e concentration was ignored.** Combater now reads what a creature is concentrating on: it won't recast a spell that's already running ("Already concentrating on Spirit Guardians"), and a new concentration spell says which one it would end.
@@ -21,6 +19,13 @@
 - **No two-weapon fighting.** With two light weapons, the off-hand attack is offered as the bonus action after an Attack with one of them; it rolls in dnd5e's off-hand mode (no ability modifier unless you have the Two-Weapon Fighting style), and an off-hand card from the sheet counts as the bonus action.
 - **Moving past an enemy didn't provoke.** Opportunity attacks are priced along the whole move, so walking through an enemy's reach and out again counts, not only where the move starts and ends.
 - **2024 Extra Attack names:** "Two Extra Attacks" and "Three Extra Attacks" now make three and four attacks.
+
+## [3.0.1]
+
+### Fixed
+
+- **D&D 5e area spells landed in the wrong place.** Running a planned area spell (Fireball, Burning Hands, a breath weapon) placed Combater's template at the planned spot, then dnd5e asked for a second one to be dragged by hand, and the spell hit only the one planned target. Now the template is placed once, exactly where the plan aimed it (named after the spell and tagged as dnd5e's own), every creature inside is targeted, and undo removes it.
+- **D&D 5e cones were too wide.** Cones were planned and drawn at PF2e's 90°; they now use the 5e width (as wide as they are long, about 53°).
 
 ## [3.0.0]
 
