@@ -10,6 +10,8 @@ import { scoredAreaPlacement } from "../../engine/scoring/area.js";
 import { contextActorDocument } from "../../engine/actor-context.js";
 import { collectionValues } from "../../foundry-data.js";
 import { t } from "../../i18n.js";
+import { tacticPersonalityAdjustment } from "../../rules/tactic-personality.js";
+import { dnd5eClassTacticAdjustment } from "./tactics.js";
 import { opportunityAttackCandidate, reactionAcBonus, reactionKind, reactionTriggerText, scoreDnd5eReaction } from "./reactions.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
 import { extraAttackCount, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
@@ -345,7 +347,9 @@ function targetReference(entry, type) {
 // allowApproach: at turn start, an attack with nobody in reach is still priced (against the
 // enemies a Move can bring into reach) and flagged needsApproach. When the planner re-scores on a
 // projected board, out of reach is out of reach.
-export function scoreDnd5eCandidate(context, candidate, { allowApproach = false, asReactionBase = false } = {}) {
+export function scoreDnd5eCandidate(context, candidate, { allowApproach = false, asReactionBase = false, tactics = true } = {}) {
+  // The actor's tactic profile and class feature timing value the action for this creature.
+  if (tactics && !asReactionBase) return withDnd5eTactics(context, scoreDnd5eCandidate(context, candidate, { allowApproach, tactics: false }));
   // A reaction is worth what its trigger makes it worth (an attack it can turn, damage it halves).
   if (candidate.actionCost === REACTION_COST && !asReactionBase) {
     const base = (target) => scoreDnd5eCandidate(target ? { ...context, enemies: [target] } : context, candidate, { asReactionBase: true });
@@ -457,6 +461,19 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
     reasons,
     ...(target ? { suggestedTarget: target, preferredTarget: target } : {}),
   };
+}
+
+// Role/temperament (Brute, Cautious...) and class feature timing (Rage, Hunter's Mark) on top of
+// the tactical score. Blocked candidates stay blocked.
+export function withDnd5eTactics(context, scored) {
+  if (!scored || Number(scored.score) <= -900) return scored;
+  const actor = contextActorDocument(context, { allowActorFallback: true });
+  const feature = dnd5eClassTacticAdjustment(context, scored, actor);
+  const personality = tacticPersonalityAdjustment(context, scored, { role: scored.role });
+  const delta = feature.scoreDelta + personality.scoreDelta;
+  if (!delta && !feature.reasons.length) return scored;
+  const reasons = [...feature.reasons, ...(scored.reasons ?? []), ...personality.reasons];
+  return { ...scored, score: Number(scored.score) + delta, reasons, reason: reasons[0] ?? scored.reason ?? "", ...(feature.first ? { bonusFirst: true } : {}) };
 }
 
 // --- Candidates -----------------------------------------------------------------------------------
@@ -662,7 +679,14 @@ function genericCandidates(context) {
   ];
 }
 
+// Move stays at 0 (see below); Dash, Dodge and Disengage follow the tactic profile (a cautious
+// creature Dodges sooner, a skirmisher Dashes).
 function scoreGeneric(context, candidate) {
+  const scored = scoreGenericBase(context, candidate);
+  return candidate.id === "dnd5e-move" ? scored : withDnd5eTactics(context, scored);
+}
+
+function scoreGenericBase(context, candidate) {
   const enemies = contextEnemies(context).filter(canAttackTarget).filter((entry) => hpPercent(entry) > 0);
   const hp = numeric(context?.profile?.hp?.percent, 1);
   const adjacent = enemies.filter((entry) => numeric(entry?.distance, Infinity) <= MELEE_REACH);

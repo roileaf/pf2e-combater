@@ -2157,7 +2157,12 @@
       "ReactionAddTooltip": "Add to uncounted actions, then run it when its trigger happens.",
       "LegendaryNotice": "{name} ({left}/{max} legendary): {action}. {reason}",
       "LegendaryCardTitle": "Legendary action ({left}/{max})",
-      "LegendaryAddTooltip": "Add to uncounted actions, then run it at the end of this turn."
+      "LegendaryAddTooltip": "Add to uncounted actions, then run it at the end of this turn.",
+      "TacticAlreadyRaging": "Already raging.",
+      "TacticRage": "Rage first: more damage and resistance for the whole fight.",
+      "TacticMarkActive": "Already concentrating.",
+      "TacticMark": "Mark a target: extra damage on every hit while it lasts.",
+      "TacticInspire": "Inspire {name}: a die for their next roll."
     }
   }
 }

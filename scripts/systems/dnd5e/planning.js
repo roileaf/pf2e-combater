@@ -143,7 +143,8 @@ export function withDnd5eBonusActions(plans, candidates, { bonusActions = 1, res
     const gained = added.reduce((sum, candidate) => sum + Number(candidate.score), 0);
     return {
       ...plan,
-      steps: [...(plan.steps ?? []), ...added],
+      // Rage and marks go before the attacks they boost; other bonus actions follow the action.
+      steps: [...added.filter((candidate) => candidate.bonusFirst), ...(plan.steps ?? []), ...added.filter((candidate) => !candidate.bonusFirst)],
       score: Number(plan.score ?? 0) + gained,
       summary: [plan.summary, ...added.map((candidate) => candidate.name)].filter(Boolean).join(", "),
     };

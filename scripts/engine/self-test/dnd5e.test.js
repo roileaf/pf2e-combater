@@ -10,6 +10,8 @@ import { legendaryPointsLeft } from "../../systems/dnd5e/economy.js";
 import { reactionCardSpend, readyCost } from "../../state/turn-controls.js";
 import { bestLegendaryAction, legendaryCombatants, legendarySuggestions, legendarySuggestionText } from "../../systems/dnd5e/legendary.js";
 import { legendarySuggestionView } from "../../ui/panel/view-model.js";
+import { resolveTacticPersonality } from "../../rules/tactic-personality.js";
+import { dnd5eClassIdentifiers } from "../../systems/dnd5e/tactics.js";
 import { bestDnd5eReaction, clearDnd5eReactionTriggers, reactionAcBonus, reactionKind, recordDnd5eReactionTrigger, REACTION_KIND } from "../../systems/dnd5e/reactions.js";
 
 const previousGame = globalThis.game;
@@ -465,6 +467,62 @@ try {
   globalThis.game.combat = { started: true, combatant: dragonC, combatants: lookup };
   assert.equal(legendarySuggestionView(legendaryBuilder), null, "not on its own turn");
   delete globalThis.game.combat;
+
+  // --- Tactic profiles -------------------------------------------------------------------------------
+  const classItem = (identifier, levels = 5) => ({ id: `cls-${identifier}`, name: identifier, type: "class", system: { identifier, levels } });
+  const featItem = (id, name, activation = null, type = "utility") => ({
+    id, name, type: "feat", img: "",
+    system: { uses: { max: 3, value: 3 }, activities: activation ? activities([{ id: `${id}-act`, type, activation: { type: activation }, range: { units: "self" }, target: { affects: { type: "self" }, template: { type: "" } }, labels: {} }]) : activities([]) },
+  });
+  const roleOf = (actor, extra = {}) => resolveTacticPersonality({ actor: { document: actor }, token: { id: `tok-${actor.id}` }, profile: { hp: { percent: 1 }, conditions: { slugs: [] }, ...(extra.profile ?? {}) }, enemies: extra.enemies ?? [], allies: [], isGM: true });
+  const greataxeWeapon = weapon({ id: "axe", name: "Greataxe", toHit: 5, damage: "1d12 + 3" });
+  const rageFeat = featItem("rage", "Rage", "bonus");
+  const barbarianSheet = { id: "barb", name: "Barbarian", type: "character", items: [classItem("barbarian"), greataxeWeapon, rageFeat], system: { details: { level: 5 } }, effects: [] };
+  assert.deepEqual(dnd5eClassIdentifiers(barbarianSheet), ["barbarian"]);
+  assert.equal(roleOf(barbarianSheet).effectiveRole, "melee-striker", "a barbarian with a greataxe is a melee striker");
+  const wizardSheet = { id: "wiz", name: "Wizard", type: "character", items: [classItem("wizard"), fireBolt, spell({ id: "mm", name: "Magic Missile", level: 1, type: "damage", damage: "3d4 + 3" })], system: { details: { level: 5 } } };
+  assert.equal(roleOf(wizardSheet).effectiveRole, "spell-damage");
+  const cureWounds = spell({ id: "cw", name: "Cure Wounds", level: 1, type: "heal", heal: "2d8 + 3", range: 5 });
+  const clericSheet = { id: "clr", name: "Cleric", type: "character", items: [classItem("cleric"), cureWounds, healingWord], system: { details: { level: 5 } } };
+  assert.equal(roleOf(clericSheet).effectiveRole, "healer");
+
+  const partyLevel3 = [{ id: "h1", name: "Hero", distance: 30, hpPercent: 1, actor: { type: "character", system: { details: { level: 3 } } } }];
+  const dragonActor = { id: "drg", name: "Dragon", type: "npc", items: [weapon({ id: "bite", name: "Bite", toHit: 14, damage: "2d10 + 8", reach: 10 })], system: { details: { cr: 17 }, resources: { legact: { max: 3, value: 3 } }, abilities: { int: { value: 16 } }, attributes: { movement: { walk: 40, fly: 80 } } } };
+  assert.equal(roleOf(dragonActor, { enemies: partyLevel3 }).effectiveRole, "boss", "legendary actions make a boss");
+  const goblinActor = { id: "gob", name: "Goblin", type: "npc", items: [weapon({ id: "scim", name: "Scimitar", toHit: 4, damage: "1d6 + 2" }), weapon({ id: "sb", name: "Shortbow", toHit: 4, damage: "1d6 + 2", type: "ranged", range: 80 }), featItem("ne", "Nimble Escape")], system: { details: { cr: 0.25 }, abilities: { int: { value: 10 } }, attributes: { movement: { walk: 30 } } } };
+  const goblinTactic = roleOf(goblinActor, { enemies: partyLevel3 });
+  assert.ok(["minion", "skirmisher"].includes(goblinTactic.effectiveRole), `goblins against level 3 partyLevel3: ${goblinTactic.effectiveRole}`);
+  assert.equal(goblinTactic.effectiveTemperament, "opportunist", "Nimble Escape makes it an opportunist");
+  assert.equal(roleOf(goblinActor, { enemies: partyLevel3, profile: { hp: { percent: 0.2 } } }).effectiveTemperament, "coward", "a badly hurt goblin turns coward");
+  const orcActor = { id: "orc", name: "Orc", type: "npc", items: [greataxeWeapon, featItem("aggr", "Aggressive", "bonus")], system: { details: { cr: 0.5 }, abilities: { int: { value: 7 } }, attributes: { movement: { walk: 30 } } } };
+  const orcTactic = roleOf(orcActor, { enemies: [{ ...partyLevel3[0], actor: { type: "character", system: { details: { level: 1 } } } }] });
+  assert.notEqual(orcTactic.effectiveRole, "minion", "an orc isn't a minion against level 1 heroes");
+  assert.equal(orcTactic.effectiveTemperament, "berserker", "Aggressive orcs charge in");
+
+  // Rage: start it when a fight is on, never twice.
+  const barbContext = { actor: { document: barbarianSheet }, token: { id: "tb" }, profile: { speed: 30, hp: { percent: 1 }, conditions: { slugs: [] } }, enemies: [{ ...goblin, distance: 20 }], allies: [], isGM: true };
+  const rageFeatCandidate = (context) => [...buildDnd5eCandidates(context).candidates, ...buildDnd5eCandidates(context).rejected.map((entry) => entry.action)].find((candidate) => candidate.name === "Rage");
+  const rageFeatNow = rageFeatCandidate(barbContext);
+  assert.equal(rageFeatNow.actionCost, "bonus");
+  assert.ok(rageFeatNow.score > 0 && /Rage first/.test(rageFeatNow.reason), "Rage is worth the bonus action when a fight is on");
+  assert.ok(withDnd5eTurnPasses([{ steps: [], score: 0 }], barbContext, buildDnd5eCandidates(barbContext).candidates)[0].steps.some((step) => step.name === "Rage"), "Auto-fill adds Rage as the bonus action");
+  const ragePlan = withDnd5eTurnPasses([{ steps: [{ id: "atk", name: "Greataxe", actionCost: 1, score: 50 }], score: 50 }], barbContext, buildDnd5eCandidates(barbContext).candidates)[0];
+  assert.equal(ragePlan.steps[0].name, "Rage", "Rage goes before the attack it boosts");
+  const ragingBarbarian = { ...barbarianSheet, effects: [{ name: "Rage", disabled: false }] };
+  assert.ok(rageFeatCandidate({ ...barbContext, actor: { document: ragingBarbarian } }).score < 0, "already raging: don't rage again");
+  globalThis.game.combat = { started: true, _stats: { createdTime: 1000 } };
+  globalThis.game.messages = [{ type: "usage", timestamp: 2000, speaker: { token: "tb" }, system: { item: { name: "Rage" } } }];
+  assert.ok(rageFeatCandidate(barbContext).score < 0, "Rage posted earlier this encounter (effect not applied): still raging");
+  globalThis.game.messages = [{ type: "usage", timestamp: 500, speaker: { token: "tb" }, system: { item: { name: "Rage" } } }];
+  assert.ok(rageFeatCandidate(barbContext).score > 0, "a Rage from before this encounter doesn't count");
+  delete globalThis.game.messages;
+  delete globalThis.game.combat;
+
+  // Temperament moves scores: a cautious creature Dodges sooner.
+  const dodgeScore = (hp) => buildDnd5eCandidates({ actor: { document: orcActor }, token: { id: "to" }, profile: { speed: 30, hp: { percent: hp }, conditions: { slugs: [] } }, enemies: [{ ...goblin, distance: 5 }], allies: [], isGM: true })
+    .rejected.concat([]).map((entry) => entry.action).concat(buildDnd5eCandidates({ actor: { document: orcActor }, token: { id: "to" }, profile: { speed: 30, hp: { percent: hp }, conditions: { slugs: [] } }, enemies: [{ ...goblin, distance: 5 }], allies: [], isGM: true }).candidates)
+    .find((candidate) => candidate.id === "dnd5e-dodge")?.score;
+  assert.ok(dodgeScore(0.35) > dodgeScore(1), "hurt and cautious, Dodge ranks higher than when healthy and berserk");
 
   // PF2e is untouched by all of this.
   globalThis.game = { system: { id: "pf2e" } };

@@ -1337,7 +1337,11 @@ export function actionKeyForPanelStep(panel, step) {
 }
 
 // Sharing a weapon's item doesn't make a Strike a Sheathe or a Draw.
+// Nor does it make a 1-action attack the reaction Opportunity Attack made with the same weapon.
 function sameItemUse(candidate, step) {
+  const candidateCost = candidate?.actionCost;
+  const stepCost = step?.actionCost;
+  if (candidateCost !== undefined && stepCost !== undefined && String(candidateCost) !== String(stepCost)) return false;
   const use = (action) => action?.activityProfile?.sheathesWeapon === true ? "sheathe"
     : action?.activityProfile?.drawsWeapon === true && !action?.activityProfile?.includesStrike ? "draw"
       : "use";
