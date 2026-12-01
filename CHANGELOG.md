@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.11.2]
+
+### Added
+
+- **Recall Knowledge in three sections (new setting, six questions by default).** A house-rule variant: instead of one of six questions, the player picks one of three sections of the stat block: Characteristics (traits, senses, skills, languages), Offense (Strikes, actions, passive abilities) or Defense (saves, Perception, weaknesses, resistances, immunities). A success reveals that whole section. The player also picks a second section before rolling, which is answered only on a critical success. The GM's outcome card and Intel window show both picks, and "Resolve Recall Knowledge without the GM" reveals them on its own.
+
 ## [2.11.1]
 
 ### Added
