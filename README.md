@@ -1,4 +1,4 @@
-# PF2e Combater
+# Combater
 
 [![Latest Version](https://img.shields.io/github/v/release/roileaf/pf2e-combater?display_name=tag&sort=semver&label=Latest%20Version)](https://github.com/roileaf/pf2e-combater/releases/latest)
 [![GitHub all releases](https://img.shields.io/github/downloads/roileaf/pf2e-combater/total)](https://github.com/roileaf/pf2e-combater/releases)
