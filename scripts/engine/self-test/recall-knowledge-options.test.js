@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import {
+  RECALL_KNOWLEDGE_QUESTIONS,
+  RECALL_KNOWLEDGE_SECTIONS,
   nextRecallKnowledgeAttempts,
   recallKnowledgeAttemptExpired,
   recallKnowledgeAttemptState,
+  recallKnowledgeQuestion,
+  recallKnowledgeQuestionSet,
   recallKnowledgeTargetKey,
 } from "../../rules/recall-knowledge.js";
-import { intelRevealRecipients, recallKnowledgeAutoDecision, recallKnowledgeAutoOutcome } from "../../ui/recall-knowledge.js";
+import {
+  intelRevealRecipients,
+  promptRecallKnowledgeQuestion,
+  recallKnowledgeAutoDecision,
+  recallKnowledgeAutoOutcome,
+  recallKnowledgeIntelRequest,
+} from "../../ui/recall-knowledge.js";
 import { unavailableActionRows } from "../../ui/browser-view.js";
 import { journalEntryMatches, journalSearchFields, journalTraitFilters } from "../../ui/intel-window.js";
 
@@ -130,6 +140,37 @@ assert.equal(recallKnowledgeAttemptExpired({ blocked: false, time: 0 }, { now: 9
   assert.equal(journalEntryMatches(journalSearchFields(ghoul), { query: "ghoul" }), false, "an unidentified creature isn't found by its real name");
   assert.deepEqual(journalTraitFilters([troll, ghoul, { name: "Ogre", revealed: { traits: ["Giant"] } }]).map((trait) => [trait.id, trait.count]),
     [["giant", 2], ["troll", 1], ["undead", 1]], "most common first");
+}
+
+// --- House rule: three sections, two on a critical success ------------------------------------------
+{
+  assert.equal(recallKnowledgeQuestionSet("standard"), RECALL_KNOWLEDGE_QUESTIONS);
+  assert.equal(recallKnowledgeQuestionSet("sections"), RECALL_KNOWLEDGE_SECTIONS);
+  assert.equal(recallKnowledgeQuestionSet(), RECALL_KNOWLEDGE_QUESTIONS, "off by default");
+  const covered = RECALL_KNOWLEDGE_SECTIONS.flatMap((section) => section.categories);
+  assert.deepEqual([...covered].sort(), [...new Set(RECALL_KNOWLEDGE_QUESTIONS.flatMap((question) => question.categories))].sort(),
+    "the three sections cover exactly what the six questions do, each category once");
+  assert.equal(recallKnowledgeQuestion("section-offense").label, "Offense");
+
+  const payload = { question: "section-defense", bonusQuestion: "section-offense", actorName: "Ezren" };
+  const crit = recallKnowledgeIntelRequest({ payload, outcome: "criticalsuccess" });
+  assert.equal(crit.questionLabel, "Defense + Offense");
+  assert.deepEqual(crit.categories, ["saves", "perception", "weaknesses", "resistances", "immunities", "strikes", "actions", "passives"]);
+  const success = recallKnowledgeIntelRequest({ payload, outcome: "success" });
+  assert.deepEqual([success.questionLabel, success.categories.length], ["Defense", 5], "the second section is for a critical success only");
+  assert.equal(recallKnowledgeIntelRequest({ payload: { ...payload, bonusQuestion: "section-defense" }, outcome: "criticalsuccess" }).questionLabel, "Defense");
+
+  // The player picks both sections before the secret roll; the six questions ask once.
+  const asked = [];
+  const ask = async ({ questions }) => { asked.push(questions.map((question) => question.id)); return questions[0]; };
+  const picked = await promptRecallKnowledgeQuestion({ questions: RECALL_KNOWLEDGE_SECTIONS, ask });
+  assert.deepEqual([picked.id, picked.bonus], ["section-characteristics", "section-offense"]);
+  assert.deepEqual(asked[1], ["section-offense", "section-defense"], "the second pick offers the other two");
+  asked.length = 0;
+  const single = await promptRecallKnowledgeQuestion({ questions: RECALL_KNOWLEDGE_QUESTIONS, ask });
+  assert.deepEqual([single.id, single.bonus, asked.length], ["notable", undefined, 1]);
+  const cancelled = await promptRecallKnowledgeQuestion({ questions: RECALL_KNOWLEDGE_SECTIONS, ask: async ({ questions }) => (questions.length === 3 ? questions[0] : null) });
+  assert.equal(cancelled, null, "cancelling the second pick cancels the attempt");
 }
 
 console.log("Recall Knowledge option tests passed.");

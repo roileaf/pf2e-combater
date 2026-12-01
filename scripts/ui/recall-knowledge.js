@@ -15,10 +15,11 @@ import {
   saveIntelDecision,
 } from "../rules/intel-ledger.js";
 import {
-  RECALL_KNOWLEDGE_QUESTIONS,
   normalizeRecallKnowledgeOutcome,
   recallKnowledgeDcMatrix,
   recallKnowledgeQuestion,
+  recallKnowledgeQuestionSet,
+  RECALL_KNOWLEDGE_SECTIONS,
   recordRecallKnowledgeAttempt,
   resetRecallKnowledgeAttempt,
 } from "../rules/recall-knowledge.js";
@@ -68,7 +69,34 @@ export async function buttonChoice({ title, content, choices, contentIsHtml = fa
 
 // Each question as a card: what it reveals, and whether the party already knows all of it (from
 // the party's own ledger only, so nothing hidden leaks).
-export function promptRecallKnowledgeQuestion({ targetName = "", targetActor = null, attempt = 1, rollerActor = null } = {}) {
+//
+// In the section variant the roll is secret, so the second section a critical success grants is
+// picked up front too: the answer comes back as `bonus` on the chosen question.
+export async function promptRecallKnowledgeQuestion({
+  targetName = "",
+  targetActor = null,
+  attempt = 1,
+  rollerActor = null,
+  questions = recallKnowledgeQuestionSet(),
+  bonusPick = questions === RECALL_KNOWLEDGE_SECTIONS,
+  ask = recallKnowledgeQuestionDialog,
+} = {}) {
+  const shared = { targetName, targetActor, rollerActor };
+  const first = await ask({
+    ...shared,
+    questions,
+    prompt: t("RecallKnowledge.QuestionAttempt", "Attempt {attempt} · what are you trying to recall?", { attempt }),
+  });
+  if (!first || !bonusPick) return first;
+  const second = await ask({
+    ...shared,
+    questions: questions.filter((question) => question.id !== first.id),
+    prompt: t("RecallKnowledge.QuestionBonus", "{first} picked · and if it's a critical success?", { first: first.label }),
+  });
+  return second ? { ...first, bonus: second.id } : null;
+}
+
+function recallKnowledgeQuestionDialog({ targetName = "", targetActor = null, rollerActor = null, questions = [], prompt = "" } = {}) {
   // What this roller already knows: the party's intel plus their own.
   const rollerId = intelKnowerId(rollerActor);
   const ledger = targetActor ? readKnownIntelLedger(targetActor, rollerId ? [rollerId] : []) : {};
@@ -79,7 +107,7 @@ export function promptRecallKnowledgeQuestion({ targetName = "", targetActor = n
     <i class="fa-solid fa-brain" aria-hidden="true"></i>
     <div>
       <strong>${escapeHtml(targetName || t("RecallKnowledge.QuestionTarget", "This creature"))}</strong>
-      <span>${escapeHtml(t("RecallKnowledge.QuestionAttempt", "Attempt {attempt} · what are you trying to recall?", { attempt }))}</span>
+      <span>${escapeHtml(prompt)}</span>
     </div>
   </div>`;
   return buttonChoice({
@@ -89,14 +117,14 @@ export function promptRecallKnowledgeQuestion({ targetName = "", targetActor = n
     content: header,
     contentIsHtml: true,
     classes: ["pf2e-combater-rk-question"],
-    choices: RECALL_KNOWLEDGE_QUESTIONS.map((question) => ({
+    choices: questions.map((question) => ({
       ...question,
       icon: question.icon,
       class: ["rk-question-option", known(question) ? "is-known" : ""].filter(Boolean).join(" "),
     })),
     render: (_event, dialog) => {
       const root = dialog?.element ?? _event?.target?.element;
-      for (const question of RECALL_KNOWLEDGE_QUESTIONS) {
+      for (const question of questions) {
         const button = root?.querySelector?.(`button[data-action="${question.id}"]`);
         if (!button || button.querySelector(".rk-question-reveals")) continue;
         const detail = document.createElement("small");
@@ -256,13 +284,17 @@ export async function resetRecallKnowledgeAttemptsForTarget(target, { actors = n
 export function recallKnowledgeIntelRequest({ actor = null, payload = {}, outcome = null } = {}) {
   const question = recallKnowledgeQuestion(payload.question);
   if (!question) return null;
+  const result = normalizeRecallKnowledgeOutcome(outcome);
+  // Section variant: a critical success also answers the second section the player picked.
+  const bonus = result === "criticalsuccess" ? recallKnowledgeQuestion(payload.bonusQuestion) : null;
+  const asked = bonus && bonus.id !== question.id ? [question, bonus] : [question];
   return {
     actorName: String(actor?.name ?? payload.actorName ?? ""),
     // The roller: what they learn is theirs unless the GM shares it with the party.
     actorId: intelKnowerId(actor),
     question: question.id,
-    questionLabel: question.label,
-    categories: [...question.categories],
+    questionLabel: asked.map((entry) => entry.label).join(" + "),
+    categories: [...new Set(asked.flatMap((entry) => entry.categories))],
     outcome: normalizeRecallKnowledgeOutcome(outcome),
     attempt: Math.max(1, Number(payload.attempt) || 1),
   };
@@ -510,7 +542,8 @@ function suggestionText(row, result) {
 // The GM's decision, laid out: the three DCs, only the checks that apply (best first, each with a
 // button per DC it can be checked against), the rest collapsed, and a suggested outcome from the
 // best applicable result. Pure, so it can be tested without Foundry.
-export function recallKnowledgeOutcomeView({ actor, target, question, rows, dieResult, matrix } = {}) {
+export function recallKnowledgeOutcomeView({ actor, target, question, bonusQuestion = null, rows, dieResult, matrix } = {}) {
+  const bonusLabel = recallKnowledgeQuestion(bonusQuestion)?.label ?? "";
   const allRows = Array.isArray(rows) ? rows : [];
   const checks = allRows.map((row) => {
     const results = recallKnowledgeDcResults(row, matrix, dieResult).filter((result) => DEGREE_LABELS[result.outcome]);
@@ -526,6 +559,7 @@ export function recallKnowledgeOutcomeView({ actor, target, question, rows, dieR
     actorName: actor?.name ?? "",
     targetName: target?.name ?? "",
     question: recallKnowledgeQuestion(question)?.label ?? question ?? "Recall Knowledge",
+    bonusQuestion: bonusLabel ? t("RecallKnowledge.BonusChip", "Critical: + {question}", { question: bonusLabel }) : "",
     attempt: matrix?.attempt ?? 1,
     dieResult,
     dcs: [
@@ -581,6 +615,7 @@ export function recallKnowledgeOutcomeContent(details) {
       <div class="rk-who-text">
         <strong>${escapeHtml(view.actorName)} → ${escapeHtml(view.targetName)}</strong>
         <span class="rk-chips"><span class="rk-chip">${escapeHtml(view.question)}</span>
+          ${view.bonusQuestion ? `<span class="rk-chip">${escapeHtml(view.bonusQuestion)}</span>` : ""}
           <span class="rk-chip">${escapeHtml(t("RecallKnowledge.Attempt", "Attempt {number}", { number: view.attempt }))}</span></span>
       </div>
       <div class="rk-die"><b>${escapeHtml(view.dieResult)}</b><small>d20</small></div>
@@ -849,6 +884,7 @@ export async function resolveRecallKnowledgeRequest(payload = {}) {
     actor,
     target,
     question: payload.question,
+    bonusQuestion: payload.bonusQuestion,
     rows,
     dieResult,
     matrix,

@@ -27,6 +27,7 @@ const SETTINGS = {
   recallKnowledgeToParty: "recallKnowledgeToParty",
   recallKnowledgeAuto: "recallKnowledgeAuto",
   recallKnowledgeForgetHours: "recallKnowledgeForgetHours",
+  recallKnowledgeQuestions: "recallKnowledgeQuestions",
   falseIntelSteersPlans: "falseIntelSteersPlans",
   defaultIntelRevealMode: "defaultIntelRevealMode",
   componentTracker: "componentTracker",
@@ -394,6 +395,18 @@ export function registerSettings({ decorateFlankingFormGroup, minimalPartsMenu }
     config: true,
     type: Boolean,
     default: false,
+  });
+  game.settings.register(MODULE_ID, SETTINGS.recallKnowledgeQuestions, {
+    name: "PF2E_COMBATER.Settings.RecallKnowledgeQuestions.Name",
+    hint: "PF2E_COMBATER.Settings.RecallKnowledgeQuestions.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: {
+      standard: "PF2E_COMBATER.Settings.RecallKnowledgeQuestions.Standard",
+      sections: "PF2E_COMBATER.Settings.RecallKnowledgeQuestions.Sections",
+    },
+    default: "standard",
   });
   game.settings.register(MODULE_ID, SETTINGS.recallKnowledgeAuto, {
     name: "PF2E_COMBATER.Settings.RecallKnowledgeAuto.Name",

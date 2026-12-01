@@ -152,6 +152,7 @@ function recallKnowledgePayload(actor, target, question, messageId) {
     targetActorUuid: targetActor?.uuid ?? null,
     targetName: targetActor?.name ?? target?.label ?? "",
     question: question?.id ?? "",
+    ...(question?.bonus ? { bonusQuestion: question.bonus } : {}),
     messageId,
   };
 }

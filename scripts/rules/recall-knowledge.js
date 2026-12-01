@@ -13,6 +13,23 @@ export const RECALL_KNOWLEDGE_QUESTIONS = [
   { id: "senses", label: "Senses, skills and languages", icon: "fa-solid fa-eye", categories: ["senses", "skills", "languages"] },
 ];
 
+// House-rule variant (setting): the stat block in three sections. A success reveals one whole
+// section of the player's choice, a critical success two.
+export const RECALL_KNOWLEDGE_SECTIONS = [
+  { id: "section-characteristics", label: "Characteristics", icon: "fa-solid fa-id-card", categories: ["traits", "senses", "skills", "languages"] },
+  { id: "section-offense", label: "Offense", icon: "fa-solid fa-hand-fist", categories: ["strikes", "actions", "passives"] },
+  { id: "section-defense", label: "Defense", icon: "fa-solid fa-shield-halved", categories: ["saves", "perception", "weaknesses", "resistances", "immunities"] },
+];
+
+export function recallKnowledgeQuestionMode() {
+  return String(settingOrDefault(SETTINGS.recallKnowledgeQuestions, "standard")) === "sections" ? "sections" : "standard";
+}
+
+// The questions a player picks from. Only the section variant grants a second pick on a critical success.
+export function recallKnowledgeQuestionSet(mode = recallKnowledgeQuestionMode()) {
+  return mode === "sections" ? RECALL_KNOWLEDGE_SECTIONS : RECALL_KNOWLEDGE_QUESTIONS;
+}
+
 const STANDARD_SKILLS = ["arcana", "computers", "crafting", "medicine", "nature", "occultism", "religion", "society"];
 
 function plainObject(value) {
@@ -318,7 +335,7 @@ export function recallKnowledgeDcOptions(actor, target, skill) {
 
 export function recallKnowledgeQuestion(id) {
   const normalized = id === "identity" ? "notable" : id;
-  return RECALL_KNOWLEDGE_QUESTIONS.find((entry) => entry.id === normalized) ?? null;
+  return [...RECALL_KNOWLEDGE_QUESTIONS, ...RECALL_KNOWLEDGE_SECTIONS].find((entry) => entry.id === normalized) ?? null;
 }
 
 export function normalizeRecallKnowledgeOutcome(value) {

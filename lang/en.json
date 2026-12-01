@@ -291,6 +291,12 @@
         "Name": "Recall Knowledge reveals to the whole party",
         "Hint": "After a Recall Knowledge check, the GM's Intel window starts on Whole party instead of the character who rolled. The GM can still pick a single character there. False information from a critical failure stays with the character who rolled."
       },
+      "RecallKnowledgeQuestions": {
+        "Name": "Recall Knowledge questions",
+        "Hint": "What a player picks before rolling. Six questions is the default. Three sections is a house rule: the stat block is split into Characteristics (traits, senses, skills, languages), Offense (Strikes, actions, passive abilities) and Defense (saves, Perception, weaknesses, resistances, immunities); the player picks one section, plus a second that is answered only on a critical success.",
+        "Standard": "Six questions",
+        "Sections": "Three sections (critical success: two)"
+      },
       "RecallKnowledgeAuto": {
         "Name": "Resolve Recall Knowledge without the GM",
         "Hint": "When a roll is settled by an allowed check, skip the GM's outcome and Intel windows: a success reveals everything in the asked question's categories (and the creature's identity), a failure blocks further attempts. Critical failures, and rolls no allowed check applies to, still go to the GM.",
@@ -1961,7 +1967,9 @@
       "ManualUndo": "Recall Knowledge attempt state and revealed Intel must be undone manually by the GM.",
       "Resolved": "Recall Knowledge rolled; GM adjudication completed.",
       "AutoNothingNew": "Recall Knowledge ({outcome}): {actor} already knows that about {target}.",
-      "AutoCriticalSuccess": "Critical success on Recall Knowledge: {actor} may be owed extra context about {target}."
+      "AutoCriticalSuccess": "Critical success on Recall Knowledge: {actor} may be owed extra context about {target}.",
+      "QuestionBonus": "{first} picked · and if it's a critical success?",
+      "BonusChip": "Critical: + {question}"
     },
     "RecordTurn": {
       "TopIsRight": "Auto-fill got it right",

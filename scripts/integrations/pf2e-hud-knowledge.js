@@ -198,6 +198,7 @@ export async function handlePf2eHudRecallKnowledge(message, {
     targetActorUuid: target.uuid ?? stamped.actorUuid,
     targetName: stamped.name || target.name || "",
     question: question.id,
+    ...(question.bonus ? { bonusQuestion: question.bonus } : {}),
     messageId: message.id ?? message._id ?? null,
   };
   let result;
