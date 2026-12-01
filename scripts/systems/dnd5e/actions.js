@@ -20,7 +20,7 @@ import { opportunityAttackCandidate, reactionAcBonus, reactionKind, reactionTrig
 import { dnd5eConcentration } from "./economy.js";
 import { isDying } from "./economy.js";
 import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, LEGENDARY_COST, legendaryPoints, legendaryPointsLeft, REACTION_COST } from "./economy.js";
-import { extraAttackCount, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
+import { extraAttackCount, isActionSurgeItem, isMultiattackItem, linkedAttackWeapon, multiattackSequence } from "./multiattack.js";
 
 export const DND5E_SOURCE = "dnd5e-activity";
 export const DND5E_GENERIC_SOURCE = "dnd5e-generic";
@@ -259,6 +259,28 @@ function attackProfileOf(candidate) {
   return Array.from({ length: candidate.dnd5e?.attacksPerAction ?? 1 }, () => ({ bonus: candidate.dnd5e.attackBonus, average: candidate.averageDamage }));
 }
 
+// Long range of a ranged weapon (feet), or null.
+function longRangeOf(item, activity) {
+  if (item?.type !== "weapon" || activity?.attack?.type?.value !== "ranged") return null;
+  const long = numeric(item.system?.range?.long ?? activity?.range?.long, null);
+  return long && long > activityRange(item, activity) ? long : null;
+}
+
+// Disadvantage on a ranged attack: a hostile creature within 5 feet that can act, or a target past
+// the weapon's normal range (out to its long range). Returns the reason, or "".
+function rangedDisadvantage(candidate, enemy, context) {
+  if (!candidate.isRanged || candidate.activityType !== "attack") return "";
+  const adjacent = contextEnemies(context).filter(canAttackTarget).filter((entry) => hpPercent(entry) > 0
+    && numeric(entry?.distance, Infinity) <= MELEE_REACH
+    && !(entry?.conditions?.slugs ?? []).some((slug) => ["incapacitated", "stunned", "paralyzed", "unconscious", "petrified"].includes(slug)));
+  if (adjacent.length) return t("Dnd5e.DisadvantageAdjacent", "Disadvantage: {name} is within 5 feet.", { name: adjacent[0].name });
+  const short = numeric(candidate.targetingProfile?.maxRange, MELEE_REACH);
+  if (candidate.dnd5e?.longRange && numeric(enemy?.distance, 0) > Math.max(short, MELEE_REACH)) {
+    return t("Dnd5e.DisadvantageLongRange", "Disadvantage: {name} is past normal range.", { name: enemy?.name ?? "" });
+  }
+  return "";
+}
+
 function scoreAttack(candidate, enemies, context = null) {
   const attacks = attackProfileOf(candidate);
   // Flanking (optional rule): melee attacks against an enemy an ally flanks from the other side.
@@ -267,17 +289,20 @@ function scoreAttack(candidate, enemies, context = null) {
   for (const enemy of enemies) {
     const ac = targetAc(enemy, context);
     const ally = mode !== "off" ? flankingAlly(context, enemy) : null;
-    const defense = damageMultiplier(enemy, candidate.dnd5e?.damageTypes);
+    const defense = damageMultiplier(enemy, candidate.dnd5e?.damageTypes, { properties: candidate.dnd5e?.damageProperties });
+    const disadvantage = context ? rangedDisadvantage(candidate, enemy, context) : "";
     const flank = ally ? mode : "off";
+    // Disadvantage: both d20s must hit (and a critical needs two natural 20s).
+    const roll = (chance) => (disadvantage ? chance * chance : flankedHitChance(chance, flank));
     // A critical doubles the dice; approximate as +half the average on a natural 20.
-    const crit = flankedCritChance(flank);
-    const expected = defense.multiplier * attacks.reduce((sum, attack) => sum + attack.average * (flankedHitChance(hitChance(attack.bonus, ac), flank) + crit * 0.5), 0);
-    const chance = flankedHitChance(hitChance(attacks[0].bonus, ac), flank);
+    const crit = disadvantage ? 0.0025 : flankedCritChance(flank);
+    const expected = defense.multiplier * attacks.reduce((sum, attack) => sum + attack.average * (roll(hitChance(attack.bonus, ac)) + crit * 0.5), 0);
+    const chance = roll(hitChance(attacks[0].bonus, ac));
     const hp = targetHp(enemy);
     const kill = hp !== null && hp > 0 && expected >= hp ? 15 : 0;
     const finisher = (1 - hpPercent(enemy)) * 10;
     const score = expected * POINTS_PER_HP + kill + finisher;
-    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length, flank: ally ? flankingReason(enemy, ally, flank) : "", defenseNote: defense.note };
+    if (!best || score > best.score) best = { enemy, score, chance, expected, attacks: attacks.length, flank: ally && !disadvantage ? flankingReason(enemy, ally, flank) : "", defenseNote: defense.note, disadvantage };
   }
   return best;
 }
@@ -304,7 +329,7 @@ function scoreSave(candidate, enemies, context = null) {
   const saveOf = (enemy) => targetSaveBonus(enemy, ability, context);
   const expectedOn = (enemy) => {
     const fail = saveFailChance(dc, saveOf(enemy));
-    return damageMultiplier(enemy, candidate.dnd5e?.damageTypes).multiplier * average * (fail + (1 - fail) * onSaveShare);
+    return damageMultiplier(enemy, candidate.dnd5e?.damageTypes, { properties: candidate.dnd5e?.damageProperties }).multiplier * average * (fail + (1 - fail) * onSaveShare);
   };
   const placement = areaPlacementFor(candidate, context, enemies);
   if (placement) {
@@ -332,7 +357,7 @@ function scoreSave(candidate, enemies, context = null) {
     const expected = expectedOn(enemy) * hits;
     const controlValue = candidate.role === "debuff" ? 25 * fail : 0;
     const score = expected * POINTS_PER_HP + controlValue + (1 - hpPercent(enemy)) * 6;
-    if (!best || score > best.score) best = { enemy, score, chance: fail, expected, defenseNote: damageMultiplier(enemy, candidate.dnd5e?.damageTypes).note };
+    if (!best || score > best.score) best = { enemy, score, chance: fail, expected, defenseNote: damageMultiplier(enemy, candidate.dnd5e?.damageTypes, { properties: candidate.dnd5e?.damageProperties }).note };
   }
   return best;
 }
@@ -383,6 +408,10 @@ function targetReference(entry, type) {
 // enemies a Move can bring into reach) and flagged needsApproach. When the planner re-scores on a
 // projected board, out of reach is out of reach.
 export function scoreDnd5eCandidate(context, candidate, { allowApproach = false, asReactionBase = false, tactics = true } = {}) {
+  // Action Surge is priced by the turn pass, with the action it buys.
+  if (candidate.dnd5e?.actionSurge) {
+    return { ...candidate, score: ACTION_SURGE_HELD_SCORE, needsApproach: false, reason: t("Dnd5e.SurgeReason", "Take one more action this turn."), reasons: [t("Dnd5e.SurgeReason", "Take one more action this turn.")] };
+  }
   // The actor's tactic profile and class feature timing value the action for this creature.
   if (tactics && !asReactionBase) return withDnd5eTactics(context, scoreDnd5eCandidate(context, candidate, { allowApproach, tactics: false }));
   // A reaction is worth what its trigger makes it worth (an attack it can turn, damage it halves).
@@ -393,7 +422,8 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
     return { ...plain, needsApproach: false, ...reaction };
   }
   const enemies = contextEnemies(context).filter(canAttackTarget).filter((entry) => hpPercent(entry) > 0);
-  const range = candidate.targetingProfile?.maxRange ?? MELEE_REACH;
+  // A ranged weapon reaches out to its long range (at disadvantage past the normal one).
+  const range = Math.max(candidate.targetingProfile?.maxRange ?? MELEE_REACH, numeric(candidate.dnd5e?.longRange, 0));
   const reachable = enemies.filter((entry) => inRange(entry, range));
   const speed = numeric(context?.actionTracker?.budget?.movementFeet, null) ?? numeric(context?.profile?.speed, 30);
   const afterMove = enemies.filter((entry) => inRange(entry, range + speed));
@@ -445,6 +475,7 @@ export function scoreDnd5eCandidate(context, candidate, { allowApproach = false,
         reasons.push(t("Dnd5e.DamageReason", "About {damage} damage to {name}.", { damage: Math.round(best.expected), name: best.enemy.name }));
       }
       if (best.flank) reasons.push(best.flank);
+      if (best.disadvantage) reasons.push(best.disadvantage);
       if (best.defenseNote) reasons.push(best.defenseNote);
       break;
     }
@@ -532,6 +563,20 @@ function isCombatItem(item) {
   if (item.type === "consumable") return COMBAT_CONSUMABLE_TYPES.has(String(item.system?.type?.value ?? ""));
   if (item.type === "equipment") return item.system?.equipped === true && Boolean(item.system?.attunement || item.system?.properties?.has?.("mgc"));
   return false;
+}
+
+// What can carry damage past "nonmagical" resistances: a weapon's magic, silvered and adamantine
+// properties; spell damage is magical.
+const BYPASS_PROPERTIES = ["mgc", "sil", "ada"];
+
+function damagePropertiesOf(item) {
+  const properties = item?.system?.properties;
+  const has = (value) => (typeof properties?.has === "function" ? properties.has(value) : Array.isArray(properties) && properties.includes(value));
+  const list = BYPASS_PROPERTIES.filter(has);
+  if (item?.type === "spell" && !list.includes("mgc")) list.push("mgc");
+  // A +1 weapon is magical even when the property wasn't ticked.
+  if (item?.type === "weapon" && Number(item?.system?.magicalBonus) > 0 && !list.includes("mgc")) list.push("mgc");
+  return list;
 }
 
 // The damage types an activity deals ("fire", "slashing"), for resistances.
@@ -629,6 +674,10 @@ function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
       limitedUses: numeric(item.system?.uses?.max, 0) > 0,
       recharge: rechargeOf(item, activity),
       damageTypes: damageTypesOf(damageSibling ?? activity),
+      damageProperties: damagePropertiesOf(item),
+      longRange: longRangeOf(item, activity),
+      // A light melee weapon's Attack action opens the off-hand bonus attack.
+      ...(isWeaponAttack && isLightMeleeWeapon(item, activity) ? { lightMelee: true } : {}),
       // What a successful save still takes: "half" (Fireball), "none" (Sacred Flame), "full".
       damageOnSave: (damageSibling ?? activity)?.damage?.onSave ?? null,
       ...(actionCost === REACTION_COST ? {
@@ -844,6 +893,106 @@ function multiattackCandidate(actor, item) {
   };
 }
 
+// --- Two-weapon fighting -------------------------------------------------------------------------
+
+function hasProperty(item, value) {
+  const properties = item?.system?.properties;
+  return typeof properties?.has === "function" ? properties.has(value) : Array.isArray(properties) && properties.includes(value);
+}
+
+function isLightMeleeWeapon(item, activity) {
+  return item?.type === "weapon" && hasProperty(item, "lgt") && activity?.attack?.type?.value === "melee"
+    && item.system?.equipped !== false;
+}
+
+function abilityMod(actor, ability) {
+  return numeric(actor?.system?.abilities?.[ability]?.mod, 0) ?? 0;
+}
+
+// The ability modifier a weapon's damage adds (finesse: the better of Str and Dex).
+function weaponDamageMod(actor, item) {
+  const str = abilityMod(actor, "str");
+  return hasProperty(item, "fin") ? Math.max(str, abilityMod(actor, "dex")) : str;
+}
+
+function hasTwoWeaponFightingStyle(actor) {
+  return collectionValues(actor?.items).some((item) => /\btwo[- ]weapon fighting\b/i.test(String(item?.name ?? "")));
+}
+
+// Off-hand attacks: holding two light melee weapons, the Attack action with one lets the other attack
+// as a bonus action, without the ability modifier on damage (unless it's negative, or the creature
+// has the Two-Weapon Fighting style). The bonus pass adds it only after such an attack.
+function offHandCandidates(actor, fromItems) {
+  const light = fromItems.filter((candidate) => candidate.dnd5e?.lightMelee && candidate.actionCost === 1 && candidate.available !== false);
+  // Two weapons: two light items, or a stack of two (a pair of daggers).
+  const pair = light.length >= 2 || light.some((candidate) => numeric(candidate.item?.system?.quantity, 1) >= 2);
+  if (!pair) return [];
+  const keepMod = hasTwoWeaponFightingStyle(actor);
+  return light.map((candidate) => {
+    const mod = weaponDamageMod(actor, candidate.item);
+    const perHit = Math.max(0, numeric(candidate.dnd5e.attackProfile?.[0]?.average, candidate.averageDamage) - (keepMod ? 0 : Math.max(0, mod)));
+    const bonus = candidate.dnd5e.attackBonus;
+    return {
+      ...candidate,
+      id: `dnd5e-offhand-${candidate.item.id}`,
+      name: t("Dnd5e.OffHandName", "Off-hand: {name}", { name: candidate.item.name }),
+      slug: `offhand-${candidate.slug}`,
+      actionCost: BONUS_COST,
+      actionType: "bonus",
+      averageDamage: perHit,
+      damageProfile: { average: perHit },
+      activityProfile: { mapAttacks: 0 },
+      dnd5e: {
+        ...candidate.dnd5e,
+        attacksPerAction: 1,
+        attackProfile: [{ bonus, average: perHit }],
+        sequence: null,
+        lightMelee: false,
+        offHand: true,
+        offHandOf: candidate.item.id,
+        offHandStack: numeric(candidate.item?.system?.quantity, 1) >= 2,
+      },
+    };
+  });
+}
+
+// Action Surge as a free step that runs the feature (spending its use). It is never worth anything on
+// its own: the turn pass adds it, with the extra action it buys, when that action is worth the use.
+export const ACTION_SURGE_HELD_SCORE = -30;
+
+function actionSurgeCandidate(actor, item, context) {
+  const activity = collectionValues(item.system?.activities)[0] ?? null;
+  if (!activity) return null;
+  const uses = usesAvailability(item, activity);
+  // One Action Surge a turn, even with two uses.
+  const usedThisTurn = (context?.actionTracker?.entries ?? []).some((entry) => entry?.actionSurge);
+  return {
+    id: `dnd5e-${item.id}-${activity.id}`,
+    name: item.name,
+    slug: "action-surge",
+    img: item.img,
+    actionCost: 0,
+    actionType: "free",
+    source: DND5E_SOURCE,
+    confidence: "medium",
+    executable: "dnd5e-activity",
+    detected: true,
+    available: uses.available && !usedThisTurn,
+    unavailableReason: usedThisTurn ? t("Dnd5e.SurgeUsed", "Already used Action Surge this turn.") : uses.reason,
+    item,
+    activityId: activity.id,
+    activityType: activity.type,
+    role: "action-surge",
+    category: "feat",
+    traits: [],
+    targetingProfile: { self: true },
+    activityProfile: {},
+    setupFor: [],
+    reasons: [],
+    dnd5e: { actionSurge: true, attackBonus: null, saveDc: null, saveAbilities: [], spellLevel: null, limitedUses: true },
+  };
+}
+
 // Moves into flanking squares, within the reach of the creature's longest usable melee attack.
 function flankMoves(context, generic, fromItems) {
   const move = generic.find((candidate) => candidate.id === "dnd5e-move");
@@ -871,6 +1020,10 @@ export function readDnd5eActions(context) {
       const multiattack = multiattackCandidate(actor, item);
       if (multiattack) return [multiattack];
     }
+    if (isActionSurgeItem(item)) {
+      const surge = actionSurgeCandidate(actor, item, context);
+      return surge ? [surge] : [];
+    }
     const activities = collectionValues(item.system?.activities);
     if (!activities.length) return [];
     if (!isCombatItem(item)) return [];
@@ -886,6 +1039,7 @@ export function readDnd5eActions(context) {
   });
   // Every creature can make an Opportunity Attack with a melee weapon.
   const opportunity = opportunityAttackCandidate(fromItems);
+  fromItems.push(...offHandCandidates(actor, fromItems));
   const generic = genericCandidates(context);
   // Study (2024): the 5e Recall Knowledge, when Intel is on.
   const study = componentEnabled("intel")

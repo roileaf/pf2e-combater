@@ -1268,6 +1268,7 @@ export function buildTurnPlans(context, candidates, options = {}) {
   if (actionBudget(context).economy !== "dnd5e") return plans;
   return withDnd5eTurnPasses(plans, context, candidates, {
     bonusActions: actionBudget(context).bonusActions,
+    normalActions: actionBudget(context).normalActions,
     reservedSteps: options.reservedSteps ?? [],
   });
 }

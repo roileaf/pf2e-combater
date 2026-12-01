@@ -13,6 +13,13 @@
 - **A legendary attack used up the creature's reaction.** The attack a legendary action makes (Tail Attack) posts its own card, which was read as an opportunity attack.
 - **Cantrips that deal nothing on a save** (Sacred Flame, Toll the Dead) were valued as if a success still took half damage; each save spell's own rule is used now.
 - **0 HP:** a dying character is no longer planned a full turn (it makes a death save), and dead monsters and NPCs aren't healed.
+- **Flying, swimming and climbing creatures moved at walking speed.** A Beholder (walk 0) couldn't move and a Giant Eagle planned at 10 feet. The plan and the turn's movement now use the best speed (fly, or the only one a creature has: a shark swims); every speed is offered for a move.
+- **Action Surge did nothing.** Its card now gives the turn a second action in the tracker, and Auto-fill adds Action Surge with the extra action when that action is worth the use (once a turn).
+- **Undo missed some spending.** It now also restores Ki/Focus points, Channel Divinity and other uses an activity takes from another item, attribute resources, hit dice, a last potion that deleted itself, and the concentration a cast started (bringing back the one it ended).
+- **Magic weapons looked useless against werewolves and gargoyles.** Resistances and immunities to nonmagical damage now let magic (and silvered or adamantine, as the sheet says) weapon damage through.
+- **Ranged attacks ignored disadvantage.** An enemy within 5 feet, or a target past normal range, now prices the shot at disadvantage, and targets out to long range count as in range.
+- **No two-weapon fighting.** With two light weapons, the off-hand attack is offered as the bonus action after an Attack with one of them; it rolls in dnd5e's off-hand mode (no ability modifier unless you have the Two-Weapon Fighting style), and an off-hand card from the sheet counts as the bonus action.
+- **Moving past an enemy didn't provoke.** Opportunity attacks are priced along the whole move, so walking through an enemy's reach and out again counts, not only where the move starts and ends.
 - **2024 Extra Attack names:** "Two Extra Attacks" and "Three Extra Attacks" now make three and four attacks.
 
 ## [3.0.0]

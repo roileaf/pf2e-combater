@@ -73,10 +73,24 @@ export function saveModifier(actor, ability) {
 }
 
 // Damage defenses as entries: [{ type, label }].
+const PHYSICAL_DAMAGE = new Set(["bludgeoning", "piercing", "slashing"]);
+
+function isPhysicalDamage(type) {
+  const configured = globalThis.CONFIG?.DND5E?.damageTypes?.[type]?.isPhysical;
+  return typeof configured === "boolean" ? configured : PHYSICAL_DAMAGE.has(String(type).toLowerCase());
+}
+
 export function dnd5eDefenseEntries(actor, category) {
   const traits = actor?.system?.traits ?? {};
   const key = category === "weaknesses" ? "dv" : category === "resistances" ? "dr" : "di";
-  const entries = setValues(traits[key]?.value).map((type) => ({ type, label: configLabel("damageTypes", type) }));
+  // "Resistant to nonmagical bludgeoning, piercing and slashing": the properties (mgc, sil, ada) whose
+  // physical damage gets past it.
+  const bypasses = setValues(traits[key]?.bypasses).map((value) => String(value).toLowerCase());
+  const entries = setValues(traits[key]?.value).map((type) => ({
+    type,
+    label: configLabel("damageTypes", type),
+    ...(bypasses.length && isPhysicalDamage(type) ? { bypasses } : {}),
+  }));
   const custom = String(traits[key]?.custom ?? "").split(/[;,]/).map((entry) => entry.trim()).filter(Boolean)
     .map((entry) => ({ type: factId(entry), label: entry }));
   const conditions = category === "immunities"
@@ -271,20 +285,26 @@ export function estimatedCr(context, target) {
 
 // --- Damage defenses in scoring -------------------------------------------------------------------
 
-function entryTypes(entries) {
-  return new Set((entries ?? []).filter((entry) => !entry?.condition).map((entry) => String(entry?.type ?? entry ?? "").toLowerCase()));
+// The damage types an entry list covers. A physical entry with bypasses doesn't cover damage that
+// carries one of them (a magic sword against "nonmagical slashing").
+function entryTypes(entries, properties = new Set()) {
+  return new Set((entries ?? []).filter((entry) => !entry?.condition)
+    .filter((entry) => !(Array.isArray(entry?.bypasses) && entry.bypasses.some((value) => properties.has(value))))
+    .map((entry) => String(entry?.type ?? entry ?? "").toLowerCase()));
 }
 
 // Damage multiplier for `types` against what's known of the target: 0 immune, 0.5 resistant, 2
-// vulnerable, 1 otherwise. { multiplier, note } with the reason when it isn't 1.
-export function damageMultiplier(target, types) {
+// vulnerable, 1 otherwise. { multiplier, note } with the reason when it isn't 1. `properties`: the
+// attack's properties that can bypass a defense (mgc, sil, ada).
+export function damageMultiplier(target, types, { properties = [] } = {}) {
   const list = (types ?? []).map((type) => String(type).toLowerCase()).filter(Boolean);
   if (!list.length) return { multiplier: 1, note: "" };
   const actor = actorOf(target);
   const read = (category) => (Array.isArray(target?.[category]) ? target[category] : actor ? dnd5eDefenseEntries(actor, category) : []);
-  const immune = entryTypes(read("immunities"));
-  const resist = entryTypes(read("resistances"));
-  const vulnerable = entryTypes(read("weaknesses"));
+  const bypass = new Set([...(properties ?? [])].map((value) => String(value).toLowerCase()));
+  const immune = entryTypes(read("immunities"), bypass);
+  const resist = entryTypes(read("resistances"), bypass);
+  const vulnerable = entryTypes(read("weaknesses"), bypass);
   const name = target?.name ?? "";
   if (list.every((type) => immune.has(type))) {
     return { multiplier: 0, note: t("Dnd5e.ImmuneNote", "{name} is immune to {type}.", { name, type: list.join("/") }) };

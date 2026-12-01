@@ -95,6 +95,13 @@ export function dnd5eTurnPool(profile = {}, { extraActions = 0 } = {}) {
   };
 }
 
+// The turn's pool once Action Surge (or another extra action) has been taken.
+export function dnd5eWithExtraActions(pool, extraActions = 0) {
+  const extra = Math.max(0, Number(extraActions) || 0);
+  if (!extra || pool?.economy !== "dnd5e" || !(pool.normalActions > 0 || pool.bonusActions > 0)) return pool;
+  return { ...pool, normalActions: pool.normalActions + extra, totalActions: pool.totalActions + extra, extraActions: extra };
+}
+
 // What is left after the spends recorded so far this turn.
 export function dnd5eBudget(pool, spent = {}) {
   const normalSpent = Math.max(0, Number(spent.normal ?? spent.total) || 0);
