@@ -1,0 +1,600 @@
+// D&D 5e action reader and scorer. Turns an actor's item activities (weapon attacks, spells,
+// features, consumables) plus the basic combat actions (Move, Dash, Dodge, Disengage) into the
+// candidate shape the panel, browser and planner share with PF2e.
+//
+// Scoring here is deliberately plain: expected damage against the best target in reach, healing
+// for the most hurt ally, and a few defensive heuristics. It replaces PF2e's scorer on dnd5e.
+
+import { canAttackTarget, contextAllies, contextEnemies } from "../../engine/target-pool.js";
+import { contextActorDocument } from "../../engine/actor-context.js";
+import { collectionValues } from "../../foundry-data.js";
+import { t } from "../../i18n.js";
+import { activationCost, BONUS_COST, isImmobilized, isIncapacitated, REACTION_COST } from "./economy.js";
+
+export const DND5E_SOURCE = "dnd5e-activity";
+export const DND5E_GENERIC_SOURCE = "dnd5e-generic";
+
+const MELEE_REACH = 5;
+const BLOCKED_SCORE = -1000;
+const POINTS_PER_HP = 10;
+
+// --- Small readers -------------------------------------------------------------------------------
+
+function slugify(value) {
+  return String(value ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function numeric(value, fallback = null) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+// "1d8 + 3", "2d6", "1d4+1" -> average roll.
+export function averageFormula(formula) {
+  const text = String(formula ?? "").replace(/\s+/g, "");
+  if (!text) return 0;
+  let total = 0;
+  let rest = text;
+  for (const [match, count, faces] of text.matchAll(/(\d*)d(\d+)/gi)) {
+    total += (Number(count) || 1) * (Number(faces) + 1) / 2;
+    rest = rest.replace(match, "");
+  }
+  for (const [, sign, value] of rest.matchAll(/([+-])(\d+)/g)) total += sign === "-" ? -Number(value) : Number(value);
+  const bare = /^(\d+)$/.exec(rest);
+  if (bare) total += Number(bare[1]);
+  return Math.max(0, total);
+}
+
+function activityFormulas(activity) {
+  const labels = activity?.labels?.damages;
+  if (Array.isArray(labels) && labels.length) return labels.map((entry) => entry?.formula).filter(Boolean);
+  const parts = activity?.damage?.parts ?? [];
+  return collectionValues(parts).map((part) => part?.formula ?? (part?.number && part?.denomination ? `${part.number}d${part.denomination}${part.bonus ? `+${part.bonus}` : ""}` : null)).filter(Boolean);
+}
+
+function averageActivityAmount(activity) {
+  if (activity?.type === "heal") {
+    const formula = activity?.labels?.damages?.[0]?.formula ?? activity?.healing?.formula;
+    return averageFormula(formula);
+  }
+  return activityFormulas(activity).reduce((sum, formula) => sum + averageFormula(formula), 0);
+}
+
+function attackBonus(activity) {
+  const label = String(activity?.labels?.toHit ?? "").replace(/\s+/g, "");
+  return numeric(label.replace(/^\+/, ""), 0);
+}
+
+function saveDc(activity) {
+  return numeric(activity?.save?.dc?.value, null) ?? numeric(/DC\s*(\d+)/i.exec(String(activity?.labels?.save ?? ""))?.[1], null);
+}
+
+function saveAbilities(activity) {
+  const raw = activity?.save?.ability;
+  if (!raw) return [];
+  return raw instanceof Set ? [...raw] : Array.isArray(raw) ? raw : [raw];
+}
+
+// Chance that a d20 + bonus meets the target number (natural 1 misses, natural 20 hits).
+function d20Chance(bonus, target) {
+  const need = target - bonus;
+  return Math.min(0.95, Math.max(0.05, (21 - need) / 20));
+}
+
+export function hitChance(bonus, ac) {
+  return d20Chance(bonus, Number(ac) || 10);
+}
+
+// Chance the target FAILS a save of this DC.
+export function saveFailChance(dc, saveBonus) {
+  return 1 - d20Chance(Number(saveBonus) || 0, Number(dc) || 10);
+}
+
+function targetAc(target) {
+  return numeric(target?.ac ?? target?.defenses?.ac ?? target?.actor?.system?.attributes?.ac?.value, 12);
+}
+
+function targetSaveBonus(target, ability) {
+  const actor = target?.actor ?? target?.token?.actor ?? null;
+  const save = actor?.system?.abilities?.[ability]?.save;
+  return numeric(save?.value ?? save, 0);
+}
+
+function targetHp(target) {
+  const actor = target?.actor ?? target?.token?.actor ?? null;
+  return numeric(actor?.system?.attributes?.hp?.value, null);
+}
+
+function hpPercent(entry) {
+  return numeric(entry?.hpPercent ?? entry?.hp?.percent, 1);
+}
+
+// --- Range ----------------------------------------------------------------------------------------
+
+// Normal range for an activity in feet: reach for melee, the short increment for ranged weapons,
+// the spell's range for spells. Self/touch -> 0 / reach.
+export function activityRange(item, activity) {
+  const units = String(activity?.range?.units ?? item?.system?.range?.units ?? "").toLowerCase();
+  // A self-centered area (a 15-foot cone, a 10-foot aura) reaches as far as the area does.
+  if (units === "self") return areaOf(activity)?.size ?? 0;
+  if (units === "touch") return MELEE_REACH;
+  const attackType = activity?.attack?.type?.value;
+  if (item?.type === "weapon") {
+    const reach = numeric(item.system?.range?.reach ?? activity?.range?.reach, null);
+    if (attackType === "melee") return reach ?? MELEE_REACH;
+    return numeric(item.system?.range?.value, null) ?? numeric(activity?.range?.value, MELEE_REACH);
+  }
+  if (attackType === "melee") return numeric(activity?.range?.reach, MELEE_REACH) ?? MELEE_REACH;
+  if (units === "ft") return numeric(activity?.range?.value, MELEE_REACH);
+  if (units === "mi") return 5280 * (numeric(activity?.range?.value, 1) ?? 1);
+  return numeric(activity?.range?.value, MELEE_REACH) ?? MELEE_REACH;
+}
+
+function areaOf(activity) {
+  const template = activity?.target?.template;
+  const type = String(template?.type ?? "");
+  if (!type) return null;
+  return { type, size: numeric(template?.size, 5) };
+}
+
+// --- Availability ---------------------------------------------------------------------------------
+
+function spellSlotsAvailable(actor, level) {
+  const spells = actor?.system?.spells ?? {};
+  return Object.values(spells).some((slot) => numeric(slot?.value, 0) > 0
+    && numeric(slot?.level, 0) >= level && numeric(slot?.max, 0) > 0);
+}
+
+function spellAvailability(actor, item) {
+  const level = numeric(item.system?.level, 0);
+  const method = String(item.system?.method ?? item.system?.preparation?.mode ?? "spell");
+  const prepared = numeric(item.system?.prepared ?? item.system?.preparation?.prepared, 1);
+  if (method === "spell" && level > 0 && prepared === 0) {
+    return { available: false, reason: t("Dnd5e.Unprepared", "Not prepared.") };
+  }
+  if (level === 0 || ["innate", "atwill", "ritual"].includes(method)) return { available: true, reason: "" };
+  if (!spellSlotsAvailable(actor, level)) {
+    return { available: false, reason: t("Dnd5e.NoSlots", "No spell slots of level {level} or higher left.", { level }) };
+  }
+  return { available: true, reason: "" };
+}
+
+function usesAvailability(item, activity) {
+  for (const uses of [activity?.uses, item?.system?.uses]) {
+    const max = numeric(uses?.max, 0);
+    if (max > 0 && numeric(uses?.value, max) <= 0) return { available: false, reason: t("Dnd5e.NoUses", "No uses left.") };
+  }
+  const recharge = item?.system?.uses?.recovery?.find?.((entry) => entry?.period === "recharge");
+  if (recharge && item.system?.uses?.value === 0) return { available: false, reason: t("Dnd5e.Recharging", "Recharging.") };
+  return { available: true, reason: "" };
+}
+
+function weaponReady(item) {
+  if (item?.type !== "weapon") return true;
+  return item.system?.equipped !== false;
+}
+
+// --- Roles ----------------------------------------------------------------------------------------
+
+const DEFENSIVE_UTILITY = /\b(shield|mage armor|shield of faith|sanctuary|protection|bless|blur|mirror image|haste)\b/i;
+
+function activityRole(item, activity) {
+  const type = activity?.type;
+  if (type === "heal") return "healing";
+  if (type === "attack") return "damage";
+  if (type === "save") return activityFormulas(activity).length ? "save-damage" : "debuff";
+  if (type === "damage") return activityFormulas(activity).length ? "damage" : "utility";
+  if (type === "summon") return "summon";
+  if (type === "utility" && DEFENSIVE_UTILITY.test(item?.name ?? "")) return "buff";
+  return "utility";
+}
+
+function targetingFor(item, activity, role, range) {
+  const affects = String(activity?.target?.affects?.type ?? "");
+  const units = String(activity?.range?.units ?? "").toLowerCase();
+  const area = areaOf(activity);
+  const self = affects === "self" || (units === "self" && !area);
+  const enemy = ["damage", "save-damage", "debuff"].includes(role);
+  const ally = ["healing", "buff"].includes(role) && !self;
+  return {
+    enemy,
+    ally,
+    self,
+    area: Boolean(area),
+    areaShape: area?.type ?? null,
+    areaSize: area?.size ?? null,
+    selfCentered: Boolean(area) && units === "self",
+    maxRange: range,
+    targetCount: numeric(activity?.target?.affects?.count, area ? null : 1),
+  };
+}
+
+// --- Target choice and score ----------------------------------------------------------------------
+
+function inRange(entry, range) {
+  const distance = numeric(entry?.distance, Infinity);
+  return distance <= Math.max(range, MELEE_REACH);
+}
+
+function scoreAttack(candidate, enemies) {
+  const bonus = candidate.dnd5e.attackBonus;
+  const average = candidate.averageDamage;
+  const attacks = candidate.dnd5e.attacksPerAction ?? 1;
+  let best = null;
+  for (const enemy of enemies) {
+    const chance = hitChance(bonus, targetAc(enemy));
+    // A critical (5%) doubles the dice; approximate as +half the average on a nat 20.
+    const expected = attacks * average * (chance + 0.05 * 0.5);
+    const hp = targetHp(enemy);
+    const kill = hp !== null && hp > 0 && expected >= hp ? 15 : 0;
+    const finisher = (1 - hpPercent(enemy)) * 10;
+    const score = expected * POINTS_PER_HP + kill + finisher;
+    if (!best || score > best.score) best = { enemy, score, chance, expected };
+  }
+  return best;
+}
+
+function scoreSave(candidate, enemies) {
+  const dc = candidate.dnd5e.saveDc;
+  const ability = candidate.dnd5e.saveAbilities[0] ?? "dex";
+  const average = candidate.averageDamage;
+  const halfOnSave = candidate.role === "save-damage";
+  const hits = candidate.targetingProfile.area ? Math.max(1, Math.min(enemies.length, areaHitEstimate(candidate))) : 1;
+  let best = null;
+  for (const enemy of enemies) {
+    const fail = saveFailChance(dc, targetSaveBonus(enemy, ability));
+    const expected = average * (fail + (halfOnSave ? (1 - fail) * 0.5 : 0)) * hits;
+    const controlValue = candidate.role === "debuff" ? 25 * fail : 0;
+    const score = expected * POINTS_PER_HP + controlValue + (1 - hpPercent(enemy)) * 6;
+    if (!best || score > best.score) best = { enemy, score, chance: fail, expected };
+  }
+  return best;
+}
+
+function areaHitEstimate(candidate) {
+  const size = numeric(candidate.targetingProfile.areaSize, 5);
+  if (size >= 20) return 3;
+  if (size >= 15) return 2;
+  return 1;
+}
+
+function scoreHealing(candidate, context) {
+  const self = contextActorDocument(context, { allowActorFallback: true });
+  const pool = [
+    ...(candidate.targetingProfile.self ? [] : contextAllies(context)),
+    { ...(context?.profile ?? {}), id: context?.token?.id ?? self?.id, name: self?.name, distance: 0, hpPercent: context?.profile?.hp?.percent ?? 1, self: true },
+  ].filter((entry) => inRange(entry, candidate.targetingProfile.maxRange) || entry.self);
+  const hurt = pool.filter((entry) => hpPercent(entry) < 0.6)
+    .toSorted((left, right) => hpPercent(left) - hpPercent(right))[0];
+  if (!hurt) return null;
+  // A downed ally (0 HP) is the most urgent heal in 5e: any healing brings them back up.
+  const downed = hpPercent(hurt) <= 0 ? 60 : 0;
+  const score = candidate.averageDamage * 6 + (1 - hpPercent(hurt)) * 40 + downed;
+  return { ally: hurt, score };
+}
+
+function resourceCost(candidate) {
+  const level = candidate.dnd5e.spellLevel;
+  if (level === null || level === undefined) return candidate.dnd5e.limitedUses ? 6 : 0;
+  return level === 0 ? 0 : 6 * level;
+}
+
+function targetReference(entry, type) {
+  return entry ? { id: entry.id ?? entry.token?.id ?? null, name: entry.name ?? "", type } : null;
+}
+
+// allowApproach: at turn start, an attack with nobody in reach is still priced (against the
+// enemies a Move can bring into reach) and flagged needsApproach. When the planner re-scores on a
+// projected board, out of reach is out of reach.
+export function scoreDnd5eCandidate(context, candidate, { allowApproach = false } = {}) {
+  const enemies = contextEnemies(context).filter(canAttackTarget).filter((entry) => hpPercent(entry) > 0);
+  const range = candidate.targetingProfile?.maxRange ?? MELEE_REACH;
+  const reachable = enemies.filter((entry) => inRange(entry, range));
+  const speed = numeric(context?.actionTracker?.budget?.movementFeet, null) ?? numeric(context?.profile?.speed, 30);
+  const afterMove = enemies.filter((entry) => inRange(entry, range + speed));
+  const reasons = [];
+  let score = 0;
+  let target = null;
+  let needsApproach = false;
+
+  switch (candidate.role) {
+    case "damage":
+    case "save-damage":
+    case "debuff": {
+      if (!reachable.length && !allowApproach) {
+        return { ...candidate, score: BLOCKED_SCORE, reason: t("Dnd5e.OutOfRange", "No enemy within {range} feet.", { range }) };
+      }
+      // Out of reach: the planner's Move closes on the nearest enemy, so the approach is priced
+      // against that enemy (a better target further off would still be out of reach after it).
+      const nearest = (list) => list.toSorted((left, right) => numeric(left?.distance, Infinity) - numeric(right?.distance, Infinity)).slice(0, 1);
+      const pool = reachable.length ? reachable : afterMove.length ? nearest(afterMove) : nearest(enemies);
+      needsApproach = !reachable.length && enemies.length > 0;
+      const best = candidate.dnd5e.attackBonus !== null && candidate.activityType === "attack"
+        ? scoreAttack(candidate, pool)
+        : candidate.dnd5e.saveDc !== null ? scoreSave(candidate, pool) : scoreAttack({ ...candidate, dnd5e: { ...candidate.dnd5e, attackBonus: 99 } }, pool);
+      if (!best) return { ...candidate, score: BLOCKED_SCORE, reason: t("Dnd5e.NoEnemy", "No enemy to target.") };
+      score = best.score;
+      target = targetReference(best.enemy, "enemy");
+      if (candidate.activityType === "attack") {
+        reasons.push(t("Dnd5e.AttackReason", "{chance}% to hit {name}, about {damage} damage.", {
+          chance: Math.round(best.chance * 100), name: best.enemy.name, damage: Math.round(best.expected),
+        }));
+      } else if (candidate.dnd5e.saveDc !== null) {
+        reasons.push(t("Dnd5e.SaveReason", "{chance}% that {name} fails the save.", { chance: Math.round(best.chance * 100), name: best.enemy.name }));
+      } else {
+        reasons.push(t("Dnd5e.DamageReason", "About {damage} damage to {name}.", { damage: Math.round(best.expected), name: best.enemy.name }));
+      }
+      break;
+    }
+    case "healing": {
+      const best = scoreHealing(candidate, context);
+      if (!best) return { ...candidate, score: BLOCKED_SCORE, reason: t("Dnd5e.NobodyHurt", "Nobody in range needs healing.") };
+      score = best.score;
+      target = targetReference(best.ally, best.ally.self ? "self" : "ally");
+      reasons.push(t("Dnd5e.HealReason", "Heals {name} for about {amount}.", { name: best.ally.name, amount: Math.round(candidate.averageDamage) }));
+      break;
+    }
+    case "buff": {
+      score = enemies.length ? 22 : -100;
+      reasons.push(t("Dnd5e.BuffReason", "Strengthens the party for the fight."));
+      break;
+    }
+    case "summon": {
+      score = enemies.length ? 18 : -100;
+      break;
+    }
+    default:
+      // A utility with no combat effect Combater can read (Thaumaturgy, Light) shouldn't fill a turn.
+      score = candidate.actionCost === 0 ? -50 : -10;
+  }
+
+  score -= resourceCost(candidate);
+  // Concentration: casting a second concentration spell ends the first.
+  if (candidate.dnd5e.concentration && context?.dnd5e?.concentrating) {
+    score -= 25;
+    reasons.push(t("Dnd5e.EndsConcentration", "Ends your current concentration."));
+  }
+  return {
+    ...candidate,
+    score,
+    needsApproach,
+    reason: reasons[0] ?? "",
+    reasons,
+    ...(target ? { suggestedTarget: target, preferredTarget: target } : {}),
+  };
+}
+
+// --- Candidates -----------------------------------------------------------------------------------
+
+// Combat-relevant item types. Consumables only when they are magic consumables; tools, loot and
+// mundane gear are never planned.
+const COMBAT_CONSUMABLE_TYPES = new Set(["potion", "scroll", "wand", "rod", "poison"]);
+
+function isCombatItem(item) {
+  if (["spell", "feat", "weapon"].includes(item.type)) return true;
+  if (item.type === "consumable") return COMBAT_CONSUMABLE_TYPES.has(String(item.system?.type?.value ?? ""));
+  if (item.type === "equipment") return item.system?.equipped === true && Boolean(item.system?.attunement || item.system?.properties?.has?.("mgc"));
+  return false;
+}
+
+function extraAttackCount(actor) {
+  const items = collectionValues(actor?.items);
+  if (items.some((item) => /^extra attack \(3\)/i.test(item.name ?? ""))) return 4;
+  if (items.some((item) => /^extra attack \(2\)/i.test(item.name ?? ""))) return 3;
+  if (items.some((item) => /^extra attack\b/i.test(item.name ?? ""))) return 2;
+  return 1;
+}
+
+function activityCandidate(actor, item, activity, multiple, attacksPerAction) {
+  const actionCost = activationCost(activity?.activation?.type);
+  if (actionCost === null) return null;
+  const role = activityRole(item, activity);
+  const range = activityRange(item, activity);
+  const isSpell = item.type === "spell";
+  const isWeaponAttack = activity.type === "attack" && activity.attack?.type?.classification === "weapon";
+  const availability = isSpell ? spellAvailability(actor, item) : usesAvailability(item, activity);
+  const ready = weaponReady(item);
+  const average = averageActivityAmount(activity);
+  const name = multiple && activity.name ? `${item.name}: ${activity.name}` : item.name;
+  const spellLevel = isSpell ? numeric(item.system?.level, 0) : null;
+  const concentration = Boolean(item.system?.properties?.has?.("concentration") || item.system?.duration?.concentration);
+  return {
+    id: `dnd5e-${item.id}-${activity.id}`,
+    name,
+    slug: slugify(item.name),
+    img: item.img,
+    actionCost,
+    actionType: actionCost === BONUS_COST ? "bonus" : actionCost === REACTION_COST ? "reaction" : actionCost === 0 ? "free" : "action",
+    source: DND5E_SOURCE,
+    confidence: "medium",
+    executable: "dnd5e-activity",
+    detected: true,
+    available: availability.available && ready,
+    unavailableReason: availability.reason || (ready ? "" : t("Dnd5e.NotEquipped", "Not equipped.")),
+    item,
+    activityId: activity.id,
+    activityType: activity.type,
+    role,
+    category: isSpell ? "spell" : isWeaponAttack ? "strike" : item.type,
+    traits: [],
+    attackTrait: activity.type === "attack",
+    isRanged: activity.attack?.type?.value === "ranged",
+    range: { max: range, increment: range },
+    maxRange: range,
+    averageDamage: average,
+    damageProfile: average ? { average } : null,
+    targetingProfile: targetingFor(item, activity, role, range),
+    // 5e has no multiple attack penalty.
+    activityProfile: { mapAttacks: 0, ...(isWeaponAttack && attacksPerAction > 1 ? { countedStrikes: attacksPerAction } : {}) },
+    setupFor: [],
+    reasons: [],
+    dnd5e: {
+      attackBonus: activity.type === "attack" ? attackBonus(activity) : null,
+      attacksPerAction: isWeaponAttack ? attacksPerAction : 1,
+      saveDc: saveDc(activity),
+      saveAbilities: saveAbilities(activity),
+      spellLevel,
+      concentration,
+      limitedUses: numeric(item.system?.uses?.max, 0) > 0,
+    },
+  };
+}
+
+function genericCandidates(context) {
+  const profile = context?.profile ?? context?.actor?.profile ?? {};
+  const speed = numeric(profile.speed ?? profile.landSpeed, 30);
+  // Feet still left this turn when the tracker knows them (already moved, or Dashed).
+  const feetLeft = numeric(context?.actionTracker?.budget?.movementFeet, null) ?? speed;
+  const immobile = isImmobilized(profile);
+  const prone = (profile?.conditions?.slugs ?? []).includes("prone");
+  const base = {
+    source: DND5E_GENERIC_SOURCE,
+    confidence: "medium",
+    detected: true,
+    item: null,
+    traits: [],
+    setupFor: [],
+    reasons: [],
+    dnd5e: { attackBonus: null, saveDc: null, saveAbilities: [], spellLevel: null },
+  };
+  const movementBlocked = immobile ? t("Dnd5e.SpeedZero", "Your speed is 0.") : "";
+  return [
+    {
+      ...base,
+      id: "dnd5e-move",
+      name: t("Dnd5e.Move", "Move"),
+      slug: "stride",
+      actionCost: 0,
+      actionType: "free",
+      executable: "chat-guidance",
+      role: "mobility",
+      movementAction: profile?.movementAction ?? "walk",
+      // Standing up from prone costs half your speed.
+      movementFeet: prone ? Math.max(0, feetLeft - Math.floor(speed / 2)) : feetLeft,
+      available: !immobile && feetLeft > 0,
+      unavailableReason: movementBlocked || (feetLeft > 0 ? "" : t("Dnd5e.NoMovementLeft", "No movement left this turn.")),
+      activityProfile: { strideCount: 1 },
+    },
+    {
+      ...base,
+      id: "dnd5e-dash",
+      name: t("Dnd5e.Dash", "Dash"),
+      slug: "stride",
+      actionCost: 1,
+      actionType: "action",
+      executable: "chat-guidance",
+      role: "mobility",
+      movementAction: profile?.movementAction ?? "walk",
+      available: !immobile,
+      unavailableReason: movementBlocked,
+      movementFeet: speed,
+      activityProfile: { strideCount: 1, dash: true },
+    },
+    {
+      ...base,
+      id: "dnd5e-dodge",
+      name: t("Dnd5e.Dodge", "Dodge"),
+      slug: "dodge",
+      actionCost: 1,
+      actionType: "action",
+      executable: "chat-guidance",
+      role: "defense",
+      available: true,
+      activityProfile: {},
+      targetingProfile: { self: true },
+    },
+    {
+      ...base,
+      id: "dnd5e-disengage",
+      name: t("Dnd5e.Disengage", "Disengage"),
+      slug: "disengage",
+      actionCost: 1,
+      actionType: "action",
+      executable: "chat-guidance",
+      role: "defense",
+      available: true,
+      activityProfile: {},
+      targetingProfile: { self: true },
+    },
+  ];
+}
+
+function scoreGeneric(context, candidate) {
+  const enemies = contextEnemies(context).filter(canAttackTarget).filter((entry) => hpPercent(entry) > 0);
+  const hp = numeric(context?.profile?.hp?.percent, 1);
+  const adjacent = enemies.filter((entry) => numeric(entry?.distance, Infinity) <= MELEE_REACH);
+  switch (candidate.id) {
+    case "dnd5e-move":
+      // Moving costs no action in 5e: only a token cost, so a Move that sets up a better attack wins.
+      return { ...candidate, score: -1, reason: t("Dnd5e.MoveReason", "Move up to your speed.") };
+    case "dnd5e-dash":
+      return { ...candidate, score: -8, reason: t("Dnd5e.DashReason", "Double your movement this turn.") };
+    case "dnd5e-dodge": {
+      const score = adjacent.length && hp < 0.35 ? 12 + adjacent.length * 4 : -20;
+      return { ...candidate, score, reason: t("Dnd5e.DodgeReason", "Attacks against you have disadvantage until your next turn.") };
+    }
+    case "dnd5e-disengage": {
+      const score = adjacent.length && hp < 0.3 ? 10 + adjacent.length * 3 : -25;
+      return { ...candidate, score, reason: t("Dnd5e.DisengageReason", "Move away without provoking opportunity attacks.") };
+    }
+    default:
+      return { ...candidate, score: 0 };
+  }
+}
+
+// Any 5e candidate on any (possibly projected) board: the planner's re-scoring entry point.
+export function scoreDnd5eAction(context, action) {
+  if (action?.source === DND5E_GENERIC_SOURCE) return scoreGeneric(context, action);
+  if (action?.source !== DND5E_SOURCE) return { ...action, score: Number(action?.score) || 0 };
+  return scoreDnd5eCandidate(context, action);
+}
+
+export function readDnd5eActions(context) {
+  const actor = contextActorDocument(context, { allowActorFallback: true });
+  if (!actor) return [];
+  const attacksPerAction = extraAttackCount(actor);
+  const fromItems = collectionValues(actor.items).flatMap((item) => {
+    const activities = collectionValues(item.system?.activities);
+    if (!activities.length) return [];
+    if (!isCombatItem(item)) return [];
+    return activities.map((activity) => activityCandidate(actor, item, activity, activities.length > 1, attacksPerAction))
+      .filter(Boolean)
+      // Gear and consumables only count when they do something in a fight (a potion heals, a
+      // wand blasts); a rope's or waterskin's "use" isn't a combat option.
+      .filter((candidate) => ["spell", "feat", "weapon"].includes(item.type) || candidate.role !== "utility");
+  });
+  return [...genericCandidates(context), ...fromItems];
+}
+
+// Same result shape as the PF2e buildCandidates.
+export function buildDnd5eCandidates(context) {
+  const detected = readDnd5eActions(context);
+  const profile = context?.profile ?? context?.actor?.profile ?? {};
+  if (isIncapacitated(profile)) {
+    const reason = t("Dnd5e.Incapacitated", "Incapacitated: can't take actions.");
+    return { candidates: [], rejected: detected.map((action) => ({ action, reason })), detected, approachable: [] };
+  }
+  const candidates = [];
+  const rejected = [];
+  const approachable = [];
+  for (const action of detected) {
+    if (!action.available) {
+      rejected.push({ action, reason: action.unavailableReason || t("Reject.NotAvailable", "Action is not available in current context.") });
+      continue;
+    }
+    const scored = action.source === DND5E_GENERIC_SOURCE ? scoreGeneric(context, action) : scoreDnd5eCandidate(context, action, { allowApproach: true });
+    if (scored.needsApproach) {
+      // The planner prices an approach as (score here) + (projected score - score here), so it
+      // carries the blocked score it has from where the creature stands; the target stays.
+      approachable.push({ ...scored, available: true, score: BLOCKED_SCORE, approachEstimate: scored.score });
+      rejected.push({ action: scored, reason: t("Dnd5e.OutOfRange", "No enemy within {range} feet.", { range: scored.maxRange }) });
+      continue;
+    }
+    if (scored.score <= -900) {
+      rejected.push({ action: scored, reason: scored.reason });
+      continue;
+    }
+    candidates.push(scored);
+  }
+  return { candidates: candidates.toSorted((left, right) => right.score - left.score), rejected, detected, approachable };
+}

@@ -1,3 +1,5 @@
+import { isDnd5e } from "../system.js";
+import { scoreDnd5eAction } from "../systems/dnd5e/actions.js";
 import { classTacticAdjustment } from "../rules/class-tactics.js";
 import { canUseIntelCategory } from "../rules/intel-ledger.js";
 import { npcTacticAdjustment } from "../rules/npc-tactics.js";
@@ -207,6 +209,7 @@ function drawnBackingStrike(action, allSiblingActions) {
 }
 
 export function scoreCandidate(context, action, siblingSpells = [], allSiblingActions = []) {
+  if (isDnd5e()) return scoreDnd5eAction(context, action);
   // A stowed weapon's follow-up Strike isn't an attack in hand: it never stands in for one here.
   const siblingActions = Array.isArray(allSiblingActions) ? allSiblingActions.filter((sibling) => !sibling?.requiresDrawnWeaponId) : allSiblingActions;
   const profile = context?.profile ?? context?.actor?.profile ?? {};

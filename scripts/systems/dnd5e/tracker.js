@@ -1,0 +1,89 @@
+// D&D 5e action tracking. A dnd5e activity usage card names its activity; its activation type says
+// what it spent (action, bonus action, reaction). Movement spends feet, read from the token's
+// recorded movement history, and each Dash adds one more speed's worth of feet.
+
+import { activationCost, BONUS_COST, REACTION_COST } from "./economy.js";
+
+function slugify(value) {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function messageActivity(uuid) {
+  if (!uuid) return null;
+  try {
+    return globalThis.fromUuidSync?.(uuid) ?? null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+// What a dnd5e message says was used: dnd5e 5+ posts a "usage" ChatMessage subtype carrying the
+// activation, activity and item in message.system; dnd5e 4 kept them in flags.dnd5e.
+function usageData(message) {
+  const system = message?.system ?? {};
+  if (message?.type === "usage" || system.activity?.uuid) {
+    return { activation: system.activation?.type, activityUuid: system.activity?.uuid, item: system.item ?? null, usage: true };
+  }
+  const flags = message?.flags?.dnd5e ?? {};
+  if (!flags.activity) return null;
+  return {
+    activation: flags.activation?.type,
+    activityUuid: flags.activity.uuid,
+    item: flags.item ?? null,
+    usage: !flags.messageType || flags.messageType === "usage",
+  };
+}
+
+// The spend a dnd5e chat message records, or null. Only the usage card counts; the attack, damage
+// and save rolls that follow it belong to the same use.
+export function readDnd5eChatAction(message) {
+  const data = usageData(message);
+  if (!data?.usage) return null;
+  const activity = data.activation ? null : messageActivity(data.activityUuid);
+  const cost = activationCost(data.activation ?? activity?.activation?.type ?? null);
+  if (cost === null || cost === 0) return null;
+  const itemName = data.item?.name ?? activity?.item?.name ?? "";
+  return {
+    cost,
+    slug: slugify(itemName || "action"),
+    label: itemName,
+    origin: data.item?.uuid ?? null,
+    phase: "card",
+    spell: data.item?.type === "spell",
+    movement: false,
+  };
+}
+
+// Feet moved this turn from the token's recorded movement, skipping teleports and moves Combater
+// already counted.
+export function canvasMovementFeet(combatant, excludedMovementIds = []) {
+  const token = combatant?.token?.document ?? combatant?.token ?? combatant?.tokenDocument;
+  const history = token?.movementHistory ?? token?._source?._movementHistory;
+  if (!Array.isArray(history)) return 0;
+  const excluded = new Set(excludedMovementIds);
+  let feet = 0;
+  for (const waypoint of history) {
+    const action = waypoint.action ?? "walk";
+    if (excluded.has(waypoint.movementId) || ["displace", "blink", "teleport"].includes(action)
+      || globalThis.CONFIG?.Token?.movement?.actions?.[action]?.teleport) continue;
+    const cost = Number(waypoint.cost);
+    if (Number.isFinite(cost) && cost > 0) feet += cost;
+  }
+  return feet;
+}
+
+// Turns the turn's spend entries into the 5e spend record the budget reads.
+export function dnd5eSpent(entries, { canvasFeet = 0, adjustments = {} } = {}) {
+  const spent = { normal: 0, bonus: 0, reaction: 0, feet: Math.max(0, Number(canvasFeet) || 0), dashes: 0 };
+  for (const entry of entries ?? []) {
+    if (entry?.cost === BONUS_COST) spent.bonus += 1;
+    else if (entry?.cost === REACTION_COST) spent.reaction += 1;
+    else if (Number(entry?.cost) > 0) spent.normal += Number(entry.cost);
+    if (entry?.dash) spent.dashes += 1;
+  }
+  spent.normal = Math.max(0, spent.normal + (Number(adjustments.normal) || 0));
+  spent.bonus = Math.max(0, spent.bonus + (Number(adjustments.bonus) || 0));
+  spent.reaction = Math.max(0, spent.reaction + (Number(adjustments.reaction) || 0));
+  spent.total = spent.normal;
+  return spent;
+}

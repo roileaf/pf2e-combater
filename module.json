@@ -1,7 +1,7 @@
 {
   "id": "pf2e-combater",
   "title": "PF2e Combater",
-  "description": "Floating tactical combat advisor for PF2e and Starfinder 2e. Helps plan and execute turns from actor actions, battlefield state, generic actions, strikes, and curated spells.",
+  "description": "Floating tactical combat advisor for PF2e, Starfinder 2e and D&D 5e. Helps plan and execute turns from actor actions, battlefield state, generic actions, strikes, and curated spells.",
   "version": "2.11.5",
   "url": "#{URL}#",
   "manifest": "#{MANIFEST}#",
@@ -27,6 +27,14 @@
         "compatibility": {
           "minimum": "1.7.1",
           "verified": "1.7.1"
+        }
+      },
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.0.0",
+          "verified": "6.1.2"
         }
       }
     ],

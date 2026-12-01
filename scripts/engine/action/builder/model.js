@@ -7,6 +7,7 @@ import { actionBudget, quickenedEligible, stepAlreadySpent } from "../budget.js"
 import { actionIncludes, isDestinationActionSlug, requiresDestinationForAction } from "../requirements.js";
 import { draftStepIsUsable } from "./projection.js";
 import { t } from "../../../i18n.js";
+import { isDnd5e } from "../../../system.js";
 import { actionExclusionKey, readActionExclusions } from "../../../state/action-exclusions.js";
 import { actionBuilderKey, actionName, resolveBuilderAction, scoreValue } from "./shared.js";
 import {
@@ -26,12 +27,26 @@ export const ACTION_BUILDER_TABS = [
   { id: "reaction", label: "Reaction", cost: "reaction" },
 ];
 
-const TAB_BY_COST = new Map(ACTION_BUILDER_TABS.map((tab) => [tab.cost, tab]));
-const TAB_IDS = ACTION_BUILDER_TABS.map((tab) => tab.id);
+// D&D 5e: one action, one bonus action, free movement/interaction and one reaction.
+export const DND5E_BUILDER_TABS = [
+  { id: "one", label: "Action", cost: 1 },
+  { id: "bonus", label: "Bonus Action", cost: "bonus" },
+  { id: "free", label: "Free", cost: 0 },
+  { id: "reaction", label: "Reaction", cost: "reaction" },
+];
+
+export function builderTabs() {
+  return isDnd5e() ? DND5E_BUILDER_TABS : ACTION_BUILDER_TABS;
+}
+
+function tabByCost() {
+  return new Map(builderTabs().map((tab) => [tab.cost, tab]));
+}
 // Quickened's extra action is restricted to Strike and Stride (Haste's wording). Step is NOT allowed.
 
 function normalizeCost(cost) {
   if (cost === "reaction") return "reaction";
+  if (cost === "bonus") return "bonus";
   const numeric = Number(cost);
   if (!Number.isFinite(numeric) || numeric <= 0) return 0;
   return Math.max(1, Math.min(3, numeric));
@@ -39,6 +54,7 @@ function normalizeCost(cost) {
 
 function readValidCost(cost) {
   if (cost === "reaction") return "reaction";
+  if (cost === "bonus") return "bonus";
   if (cost === null || cost === undefined || cost === "") return null;
   const numeric = Number(cost);
   if (!Number.isFinite(numeric) || numeric < 0) return null;
@@ -47,7 +63,8 @@ function readValidCost(cost) {
 }
 
 function tabForCost(cost) {
-  return TAB_BY_COST.get(normalizeCost(cost)) ?? TAB_BY_COST.get(1);
+  const tabs = tabByCost();
+  return tabs.get(normalizeCost(cost)) ?? tabs.get(1);
 }
 
 function draftUsage(steps, context) {
@@ -57,12 +74,14 @@ function draftUsage(steps, context) {
     const cost = draftStepCost(step);
     if (cost === "reaction") {
       usage.reaction += 1;
+    } else if (cost === "bonus") {
+      usage.bonus += 1;
     } else if (cost > 0) {
       usage.normal += cost;
       if (quickenedEligible(step?.action, cost, context)) usage.quickenedEligibleCost += cost;
     }
     return usage;
-  }, { normal: 0, reaction: 0, quickenedEligibleCost: 0 });
+  }, { normal: 0, reaction: 0, bonus: 0, quickenedEligibleCost: 0 });
 }
 
 function draftStepCost(step) {
@@ -221,7 +240,7 @@ function actionUnavailableReason(action) {
 // left, or a reaction already planned). The normal-plan "+" refuses these; the
 // off-budget uncounted "+" ignores it. `disabled` stays false either way so
 // the row remains visible and interactive (e.g. hover preview, uncounted add).
-function disabledState(action, cost, { normalRemaining, quickenedRemaining, reactionPlanned, context }) {
+function disabledState(action, cost, { normalRemaining, quickenedRemaining, reactionPlanned, bonusPlanned = false, context }) {
   if (action?.minionPlanFull === true) {
     return {
       disabled: false,
@@ -240,6 +259,14 @@ function disabledState(action, cost, { normalRemaining, quickenedRemaining, reac
       disabled: false,
       disabledReason: actionUnavailableReason(action),
       overBudget: false,
+    };
+  }
+
+  if (cost === "bonus" && bonusPlanned) {
+    return {
+      disabled: false,
+      disabledReason: t("Dnd5e.BonusPlanned", "Bonus action already planned."),
+      overBudget: true,
     };
   }
 
@@ -271,12 +298,12 @@ function favoriteEntryKey(favorites, key, baseKey, baseKeyCounts) {
   return null;
 }
 
-function decorateAction(action, { key, baseKey, favorites, baseKeyCounts, normalRemaining, quickenedRemaining, reactionPlanned, context }) {
+function decorateAction(action, { key, baseKey, favorites, baseKeyCounts, normalRemaining, quickenedRemaining, reactionPlanned, bonusPlanned = false, context }) {
   const cost = normalizeCost(action?.tabCost ?? action?.actionCost ?? action?.cost);
   const budgetCost = normalizeCost(action?.budgetCost ?? action?.actionCost ?? action?.cost);
   const tab = tabForCost(cost);
   const availabilityWarning = action?.available === false || action?.disabled === true ? actionUnavailableReason(action) : "";
-  const disabled = disabledState(action, budgetCost, { normalRemaining, quickenedRemaining, reactionPlanned, context });
+  const disabled = disabledState(action, budgetCost, { normalRemaining, quickenedRemaining, reactionPlanned, bonusPlanned, context });
   const confidence = action?.confidence ?? "low";
   const favoriteEntry = favoriteEntryKey(favorites, key, baseKey, baseKeyCounts);
   return {
@@ -397,10 +424,10 @@ function draftResolutionMap(keyedActions, draftOnlyActions, draftFallbackActions
 }
 
 function emptyTabs() {
-  return Object.fromEntries(TAB_IDS.map((id) => [
+  return Object.fromEntries(builderTabs().map((tab) => tab.id).map((id) => [
     id,
     {
-      ...ACTION_BUILDER_TABS.find((tab) => tab.id === id),
+      ...builderTabs().find((tab) => tab.id === id),
       all: [],
       favorites: [],
       quickened: [],
@@ -557,6 +584,7 @@ export function buildActionBuilderModel({
   const remainingTotalActions = Math.max(0, budget.normalActions + quickenedActions - usage.normal);
   const remainingActions = remainingNormalActions;
   const reactionPlanned = usage.reaction > 0;
+  const bonusPlanned = usage.bonus >= Math.max(0, Number(budget.bonusActions ?? 1));
   const decoratedActions = sortedKeyedActions
     .map(({ action, key, baseKey }) => decorateAction(action, {
       context,
@@ -567,6 +595,7 @@ export function buildActionBuilderModel({
       normalRemaining,
       quickenedRemaining,
       reactionPlanned,
+      bonusPlanned,
     }));
   const { keyedActions: keyedDraftOnlyActions } = assignActionKeys(draftOnlyActions);
   const { keyedActions: keyedDraftFallbackActions } = assignActionKeys(fallbackDraftActions);
@@ -581,6 +610,7 @@ export function buildActionBuilderModel({
       normalRemaining,
       quickenedRemaining,
       reactionPlanned,
+      bonusPlanned,
     }));
   const decoratedDraftOnlyActions = keyedDraftOnlyActions
     .filter(({ key }) => !decoratedActions.some((action) => action.key === key)
@@ -594,6 +624,7 @@ export function buildActionBuilderModel({
       normalRemaining,
       quickenedRemaining,
       reactionPlanned,
+      bonusPlanned,
     }));
   const actionByKey = new Map(decoratedActions.map((action) => [action.key, action]));
   for (const action of decoratedDraftFallbackActions) {

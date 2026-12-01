@@ -3,8 +3,15 @@
 // flags.sf2e, registers settings under "sf2e", serves assets from systems/sf2e and names a few
 // compendium packs differently (the item ids inside them are the same).
 
+//
+// D&D 5e (dnd5e) is a separate rules family: its own action economy (action, bonus action, reaction,
+// movement in feet), its own item activities and its own execution. Code that reads PF2e documents or
+// PF2e rules asks isPf2eFamily() first; dnd5e-only code lives under scripts/systems/dnd5e.
+
 export const PF2E_SYSTEM_ID = "pf2e";
-export const SUPPORTED_SYSTEM_IDS = ["pf2e", "sf2e"];
+export const DND5E_SYSTEM_ID = "dnd5e";
+export const PF2E_FAMILY_SYSTEM_IDS = ["pf2e", "sf2e"];
+export const SUPPORTED_SYSTEM_IDS = [...PF2E_FAMILY_SYSTEM_IDS, DND5E_SYSTEM_ID];
 
 export function systemId() {
   return globalThis.game?.system?.id ?? PF2E_SYSTEM_ID;
@@ -12,6 +19,19 @@ export function systemId() {
 
 export function isSupportedSystem(id = systemId()) {
   return SUPPORTED_SYSTEM_IDS.includes(id);
+}
+
+// "pf2e" for PF2e and SF2e, "dnd5e" for D&D 5e.
+export function systemFamily(id = systemId()) {
+  return id === DND5E_SYSTEM_ID ? DND5E_SYSTEM_ID : PF2E_SYSTEM_ID;
+}
+
+export function isPf2eFamily(id = systemId()) {
+  return systemFamily(id) === PF2E_SYSTEM_ID;
+}
+
+export function isDnd5e(id = systemId()) {
+  return systemFamily(id) === DND5E_SYSTEM_ID;
 }
 
 const EMPTY = Object.freeze({});

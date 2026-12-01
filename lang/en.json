@@ -646,7 +646,13 @@
       "two": "2 Actions",
       "three": "3 Actions",
       "free": "Free",
-      "reaction": "Reaction"
+      "reaction": "Reaction",
+      "Dnd5e": {
+        "one": "Action",
+        "bonus": "Bonus Action",
+        "free": "Free",
+        "reaction": "Reaction"
+      }
     },
     "Summary": {
       "NormalActionLeft": "{count} normal action left",
@@ -2065,6 +2071,44 @@
       "Photon": "Photon",
       "Graviton": "Graviton",
       "Unattuned": "Unattuned"
+    },
+    "Dnd5e": {
+      "Unprepared": "Not prepared.",
+      "NoSlots": "No spell slots of level {level} or higher left.",
+      "NoUses": "No uses left.",
+      "Recharging": "Recharging.",
+      "OutOfRange": "No enemy within {range} feet.",
+      "NoEnemy": "No enemy to target.",
+      "AttackReason": "{chance}% to hit {name}, about {damage} damage.",
+      "SaveReason": "{chance}% that {name} fails the save.",
+      "DamageReason": "About {damage} damage to {name}.",
+      "NobodyHurt": "Nobody in range needs healing.",
+      "HealReason": "Heals {name} for about {amount}.",
+      "BuffReason": "Strengthens the party for the fight.",
+      "EndsConcentration": "Ends your current concentration.",
+      "NotEquipped": "Not equipped.",
+      "SpeedZero": "Your speed is 0.",
+      "Move": "Move",
+      "NoMovementLeft": "No movement left this turn.",
+      "Dash": "Dash",
+      "Dodge": "Dodge",
+      "Disengage": "Disengage",
+      "MoveReason": "Move up to your speed.",
+      "DashReason": "Double your movement this turn.",
+      "DodgeReason": "Attacks against you have disadvantage until your next turn.",
+      "DisengageReason": "Move away without provoking opportunity attacks.",
+      "Incapacitated": "Incapacitated: can't take actions.",
+      "NoActivity": "{name} can't be used from here any more.",
+      "Cancelled": "{name} was cancelled.",
+      "Used": "{name} used.",
+      "Action": "Action",
+      "BonusAction": "Bonus action",
+      "FeetLeft": "{left} / {total} ft",
+      "MovementHint": "Movement left this turn. Dash adds your speed again.",
+      "ForecastHint": "Expected at the start of your next turn: one action, one bonus action, one reaction and your speed.",
+      "TrackerHint": "Tracks this turn's action, bonus action, reaction and movement from chat cards, completed steps and token moves.",
+      "PipsHint": "Click: spend · Right-click: refund",
+      "BonusPlanned": "Bonus action already planned."
     }
   }
 }

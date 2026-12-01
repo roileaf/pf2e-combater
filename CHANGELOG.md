@@ -4,6 +4,13 @@
 
 ### Added
 
+- **D&D 5e support (early).** Combater now runs on the D&D 5e system (dnd5e 5.0+).
+  - **Tracker:** follows the 5e turn. You get one action, one bonus action, one reaction, and movement in feet; Dash adds your speed again. Chat cards, steps Combater runs and token moves all count, including things used straight from the sheet.
+  - **Planner:** reads weapon attacks, spells, features and magic consumables from their activities. Unprepared spells, spent slots and used-up features show as unavailable.
+  - **Auto-fill:** plans one action plus free movement. When something is worth it, the bonus action is added too, for example Guiding Bolt then Healing Word on a hurt ally.
+  - **Scoring:** uses chance to hit against AC, the chance a target fails its save, and average damage or healing.
+  - **Running steps:** goes through the system's own activity use, so slots, uses, templates and chat cards (and midi-qol, if you use it) behave as from the sheet. Spells are cast from the lowest slot that works; Shift-click opens the cast dialog to upcast. Undo restores the slots and uses a step spent and deletes its card.
+  - **Not yet on 5e:** Recall Knowledge and Intel, flanking, class and NPC tactic profiles, Extra Attack beyond its damage estimate, reactions in plans, and opportunity attacks.
 - **One action per item activation.** An item whose description lists several "Activate" blocks, like the Trusty Helmet (Block Manipulation as a reaction, Hunker Down for one action), now shows each block as its own action, named "Item: Activation". Each has its own cost, traits and trigger, and Auto-fill can plan the ones that cost actions. Before, only the first block was read. Items with a single activation are unchanged.
 
 ### Fixed

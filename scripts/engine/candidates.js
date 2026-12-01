@@ -8,6 +8,8 @@ import { scoreCandidate } from "./scoring.js";
 import { contextAllies, contextEnemies } from "./target-pool.js";
 import { t } from "../i18n.js";
 import { actionExclusionKey, readActionExclusions } from "../state/action-exclusions.js";
+import { isDnd5e } from "../system.js";
+import { buildDnd5eCandidates } from "../systems/dnd5e/actions.js";
 
 const REJECTED_SCORE = -900;
 
@@ -102,6 +104,7 @@ function dedupeDetected(detected, includeUnknown) {
 }
 
 export function buildCandidates(context) {
+  if (isDnd5e()) return buildDnd5eCandidates(context);
   const spells = settingOrDefault(SETTINGS.enableSpellRecommendations, true)
     ? [...readSpellActions(context), ...readConsumableSpellActions(context)]
     : [];

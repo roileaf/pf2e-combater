@@ -1,4 +1,5 @@
-import { systemFlags } from "../system.js";
+import { isDnd5e, systemFlags } from "../system.js";
+import { readDnd5eChatAction } from "../systems/dnd5e/tracker.js";
 import { slugify } from "../engine/action/text.js";
 
 function numericCost(value) {
@@ -19,6 +20,7 @@ function headingData(message) {
 }
 
 export function readChatAction(message) {
+  if (isDnd5e()) return readDnd5eChatAction(message);
   const flags = systemFlags(message) ?? {};
   const context = flags.context ?? {};
   const type = context.type ?? message?.rolls?.[0]?.options?.type ?? "";
@@ -56,6 +58,7 @@ export function readChatAction(message) {
 // A free action that stands you up (Kip Up: "You stand up."). It costs nothing, but it is the
 // Stand behind the Prone removal that follows, so that removal must not cost an action either.
 export function readFreeStand(message) {
+  if (isDnd5e()) return null;
   let item;
   try { item = message?.item; } catch (_error) { return null; }
   if (!item) return null;
