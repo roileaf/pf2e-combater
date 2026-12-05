@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.1.0]
+
+### Added
+
+- **Reaction prompts in chat.** When something happens that a creature's reaction can answer, its owner gets a whispered chat card naming what happened and the reactions that fit, each with a Use button (and Skip). Use rolls the Strike or posts the reaction and spends it; a Strike reaction lets you pick the weapon and is aimed at whoever provoked it. Covered triggers include movement out of reach, attacks, hits, misses and critical results, damage, saves and skill checks, spells and actions by trait, named actions (Trip, Grapple, Escape, Raise a Shield and more), conditions gained or lost, rolling initiative and dropping to 0 HP. Works for PF2e, Starfinder 2e and D&D 5e (Opportunity Attack, Shield, Uncanny Dodge, Protection, Cutting Words and others). Needs a GM connected, and stays off while the PF2e Reaction module is active.
+- **"May apply" reactions.** Reactions Combater has no exact rule for are still offered when their Trigger text fits what happened, marked "May apply" and shown with their trigger. A world setting turns these off.
+- **Reactions list button.** A small list button beside the reaction in the action tracker posts every reaction the creature has as one card whispered to you, for triggers nothing in Foundry can see (falling, something the GM narrates).
+- **Reaction prompt settings.** "Reaction prompts in chat" (everyone, player-owned creatures only, or off), "Reaction prompts: include "may apply"", and a per-user "Show reaction prompts to me".
+- **Psychic psi cantrips and amps (PF2e).** Psi cantrips are recognized with their psi range, and a cantrip in the plan can be amped for 1 Focus Point: click its amp chip to cycle between no amp, the standard amp and any alternate amps from feats. The amp is switched on for the cast and the Focus Point is spent by PF2e. Amped guidance is offered as a reaction when an ally fails a check by a little.
+
 ## [3.0.3]
 
 ### Fixed
