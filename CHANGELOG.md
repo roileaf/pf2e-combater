@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.1.1]
+
+### Fixed
+
+- **Iron Command was only offered as "May apply".** It now has its exact rule: an enemy inside the champion's aura damages the champion.
+- **Liberating Step ignored grabs.** It is now also offered when an enemy grabs or restrains an ally inside the aura, not only on damage.
+- **Champion's aura was always 15 feet.** The aura on the sheet is used, so Expand Aura and larger NPC auras count.
+- **"Exalted" champion reactions** (Exalted Retributive Strike, Exalted Iron Command) now follow the same exact rules as the reactions they exalt.
+- **Area damage never prompted a champion.** A spell's damage roll names no target, so nothing was offered. The champion is now asked when that damage lands on an ally (or on the champion), with a note that it was already applied. A Strike still asks once, on its damage roll.
+- **"Rolls initiative" prompts in the middle of a fight.** Reordering the tracker (Delay, dragging a row) was read as rolling initiative. Only a creature's first initiative counts now.
+
 ## [3.1.0]
 
 ### Added
