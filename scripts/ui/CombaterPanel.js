@@ -42,6 +42,7 @@ import {
   cyclePanelStepMovement,
   cyclePanelStepRoute,
   cyclePanelStepWeapon,
+  cyclePanelStepAmp,
   duplicatePanelDraftStep,
   executePanelMinionPlanStep,
   fillPanelDraftGap,
@@ -905,6 +906,10 @@ class CombaterPanel extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _cycleStepWeapon(instanceId) {
     return cyclePanelStepWeapon(this, instanceId);
+  }
+
+  async _cycleStepAmp(instanceId) {
+    return cyclePanelStepAmp(this, instanceId);
   }
 
   _syncTurnIntentContext(context) {

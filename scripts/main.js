@@ -4,6 +4,8 @@ import { registerRechargeTracking } from "./engine/npc-recharge-state.js";
 import { registerActionTrackerHooks } from "./state/action-tracker.js";
 import { delayedTurn, handleTurnControl, registerTurnControlHooks } from "./state/turn-controls.js";
 import { registerDnd5eReactionHooks } from "./systems/dnd5e/reactions.js";
+import { registerReactionEngineHooks } from "./reactions/engine.js";
+import { handleReactionPromptResolve } from "./reactions/use.js";
 import { registerLegendaryHooks } from "./systems/dnd5e/legendary.js";
 import { registerDnd5eFlankingHooks } from "./systems/dnd5e/flanking.js";
 import { readCombatContext } from "./state/combat-context.js";
@@ -413,6 +415,7 @@ Hooks.once("init", () => {
   registerLeadByExampleHooks();
   registerWorkbenchMystifierHooks();
   registerSpellstrikeHooks();
+  registerReactionEngineHooks();
 
   game.keybindings.register(MODULE_ID, "knownCreatures", {
     name: t("Keybind.KnownCreaturesName", "Open Known creatures"),
@@ -573,6 +576,7 @@ Hooks.once("socketlib.ready", () => {
   socket.register("liveEngineMatrixPing", respondLiveEngineMatrixPing);
   socket.register("turnControl", handleTurnControl);
   socket.register("showKnowledgeReveal", showKnowledgeReveal);
+  socket.register("reactionPromptResolve", handleReactionPromptResolve);
   setSocket(socket);
 });
 

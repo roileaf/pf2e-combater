@@ -8,6 +8,7 @@ import { bestReadyStrikeAverageDamage } from "./action/reader.js";
 import { collectionValues, systemValue } from "../foundry-data.js";
 import { t } from "../i18n.js";
 import { pf2eRuntime } from "../runtime/pf2e-runtime.js";
+import { ampFocusResource, ampOptionsFor, isPsiCantrip, withPsiRange } from "./psi-cantrips.js";
 
 function titleCase(value) {
   return String(value ?? "")
@@ -66,7 +67,11 @@ export function readSpellActions(context) {
       const actionIdBase = `${variantGroup}${rankSuffix}`;
 
       return actionCosts.map((actionCost) => {
-        const targetingProfile = targetingForSpellActionCost(slug, actionCost, withSpellRange(tactic?.targetingProfile ?? null, effectiveItem));
+        const targetingProfile = withPsiRange(
+          targetingForSpellActionCost(slug, actionCost, withSpellRange(tactic?.targetingProfile ?? null, effectiveItem)),
+          item,
+          slug,
+        );
         const maxRange = Number(targetingProfile?.maxRange ?? targetingProfile?.range);
         const enemyInRange = targetingProfile?.enemy !== true || hasEnemyWithinRange(context, maxRange);
         return {
@@ -115,6 +120,7 @@ export function readSpellActions(context) {
         spellcastingEntryLabel: readSpellcastingEntryLabel(entry),
         spellcastingEntryTradition: readSpellcastingEntryTradition(entry),
         spellResource: readSpellResource(actor, item, entry, castRank),
+        ...psiCantripFields(actor, item, { actionCost, targetingProfile, saveProfile: tactic?.saveProfile ?? null }),
         location: systemValue(item.system?.location),
         time: systemValue(effectiveItem.system?.time) ?? "2",
         };
@@ -469,8 +475,9 @@ function readSpellAvailability(actor, item, entry = findSpellcastingEntry(actor,
   }
 
   const preparedType = String(systemValue(entry.system?.prepared) ?? "").toLowerCase();
+  // A focus cantrip (every psi cantrip) costs no Focus Points; only amping it does.
   if (preparedType === "focus") {
-    return focusAvailable(actor);
+    return isCantrip(item) ? { available: true, reason: "" } : focusAvailable(actor);
   }
 
   if (preparedType === "prepared") {
@@ -590,6 +597,13 @@ function findSpellcastingEntry(actor, spell) {
   if (slotMatch) return slotMatch;
 
   return entries.length === 1 ? entries[0] : null;
+}
+
+// A psi cantrip can be amped for a Focus Point: which amps fit it, and the pool they draw on.
+function psiCantripFields(actor, item, action) {
+  if (!isPsiCantrip(item)) return {};
+  const ampOptions = ampOptionsFor(actor, { ...action, item });
+  return { isPsiCantrip: true, ampOptions, ampResource: ampFocusResource(actor) };
 }
 
 function isCantrip(spell) {

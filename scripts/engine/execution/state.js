@@ -13,6 +13,8 @@ export function executionAction(step, action) {
   }
   // The spell variant the step was planned with (Ignition (Melee)) outlives a re-resolved action.
   if (step?.spellVariant?.id) merged.spellVariant = step.spellVariant;
+  // The amp chosen on the step for a psi cantrip (null casts it unamped).
+  if (step && "psiAmp" in step) merged.psiAmp = step.psiAmp ?? null;
   if (step?.requiresDestination === true) merged.requiresDestination = true;
   if (step?.requiresTarget === true) merged.requiresTarget = true;
   return merged;

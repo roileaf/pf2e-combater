@@ -1215,6 +1215,31 @@
   cursor: help;
 }
 
+.pf2e-combater button.combater-tracker-reaction-list {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0 0 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #b8deff;
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.pf2e-combater button.combater-tracker-reaction-list:hover,
+.pf2e-combater button.combater-tracker-reaction-list:focus-visible {
+  background: rgb(255 255 255 / 10%);
+  opacity: 1;
+  outline: 0;
+  box-shadow: none;
+}
+
 .pf2e-combater .combater-tracker-reaction .action-glyph {
   font-family: "Pathfinder2eActions", sans-serif;
   font-size: 20px;
@@ -4966,6 +4991,12 @@
 .pf2e-combater .combater-step-required.is-needed { flex: 0 0 auto; width: auto; white-space: nowrap; gap: 5px; padding: 0 9px; border-color: #b08a3c; background: #33291a; color: #f0cf86; font-weight: 600; }
 .pf2e-combater .combater-step-required.is-needed:hover,
 .pf2e-combater .combater-step-required.is-needed:focus-visible { border-color: #e6c77e; background: #43351f; color: #fff1cc; }
+/* Psi cantrip amp: off reads like any tool, amped glows violet (it spends a Focus Point). */
+.pf2e-combater .combater-step-amp { flex: 0 0 auto; display: inline-flex; width: auto; white-space: nowrap; gap: 5px; padding: 0 8px; font-size: 11px; }
+.pf2e-combater .combater-step-amp > * { pointer-events: auto; }
+.pf2e-combater .combater-step-amp.is-amped { border-color: #8a6bd1; background: #2a2240; color: #d7c6ff; font-weight: 600; }
+.pf2e-combater .combater-step-amp.is-amped:hover,
+.pf2e-combater .combater-step-amp.is-amped:focus-visible { border-color: #b39cf0; background: #362b52; color: #f0e8ff; }
 /* Remove a step straight from its row; Clear / Undo clear in the footer. */
 .pf2e-combater .combater-step-remove { color: #8a939e; }
 .pf2e-combater .combater-step-remove:hover,
@@ -6694,6 +6725,62 @@
 .pf2e-combater-aid-card .combater-aid-head > i { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, #3f8a5f 18%, transparent); color: #3f8a5f; font-size: 16px; }
 .pf2e-combater-aid-card .combater-aid-head strong { display: block; font-size: 14px; }
 .pf2e-combater-aid-card .combater-aid-head span { display: block; font-size: 12px; opacity: 0.8; }
+
+/* Reaction prompt chat card: what happened, who can answer it, and a Use button per reaction.
+   Colours ride on currentColor so the card reads in Foundry's light and dark chat themes. */
+.pf2e-combater-reaction-card { --combater-rc-accent: #c9772e; display: flex; flex-direction: column; }
+.pf2e-combater-reaction-card .combater-reaction-sentence { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; line-height: 1.35; }
+.pf2e-combater-reaction-card .combater-reaction-sentence > i { flex: none; color: var(--combater-rc-accent); font-size: 11px; }
+.pf2e-combater-reaction-card .combater-reaction-sentence > span { opacity: 0.75; }
+.pf2e-combater-reaction-card .combater-reaction-sentence > span:first-of-type { flex: 1 1 auto; min-width: 0; }
+.pf2e-combater-reaction-card .combater-reaction-round { flex: none; font-size: 11px; }
+.pf2e-combater-reaction-card .combater-reaction-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: start; gap: 0 10px; padding: 9px 0 4px; }
+.pf2e-combater-reaction-card .combater-reaction-row + .combater-reaction-row { margin-top: 5px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.pf2e-combater-reaction-card .combater-reaction-portrait { width: 34px; height: 34px; border: 0; border-radius: 50%; object-fit: cover; object-position: top; }
+.pf2e-combater-reaction-card .combater-reaction-portrait.is-empty { display: grid; place-items: center; background: color-mix(in srgb, currentColor 12%, transparent); font-size: 14px; }
+.pf2e-combater-reaction-card .combater-reaction-body { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.pf2e-combater-reaction-card .combater-reaction-who { overflow: hidden; margin-bottom: -6px; font-size: 12px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
+.pf2e-combater-reaction-card .combater-reaction-option { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.pf2e-combater-reaction-card .combater-reaction-option + .combater-reaction-option { padding-top: 8px; border-top: 1px dashed color-mix(in srgb, currentColor 16%, transparent); }
+.pf2e-combater-reaction-card .combater-reaction-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pf2e-combater-reaction-card .combater-reaction-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 7px; }
+.pf2e-combater-reaction-card .combater-reaction-title strong { font-size: 15px; font-weight: 700; line-height: 1.25; }
+.pf2e-combater-reaction-card .combater-reaction-target { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12px; opacity: 0.75; }
+.pf2e-combater-reaction-card .combater-reaction-target i { font-size: 10px; }
+.pf2e-combater-reaction-card .combater-reaction-maybe { padding: 0 7px; border: 1px dashed color-mix(in srgb, currentColor 40%, transparent); border-radius: 999px; font-size: 10px; line-height: 1.5; white-space: nowrap; opacity: 0.8; }
+.pf2e-combater-reaction-card .combater-reaction-note { font-size: 12px; line-height: 1.3; opacity: 0.8; }
+.pf2e-combater-reaction-card .combater-reaction-trigger { font-size: 11px; line-height: 1.3; opacity: 0.65; }
+.pf2e-combater-reaction-card .combater-reaction-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.pf2e-combater-reaction-card button.combater-reaction-chip { flex: none; width: auto; height: 24px; min-height: 0; margin: 0; padding: 0 10px; border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 999px; background: transparent; color: inherit; font-size: 12px; line-height: 1; box-shadow: none; cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease; }
+.pf2e-combater-reaction-card button.combater-reaction-chip:hover,
+.pf2e-combater-reaction-card button.combater-reaction-chip:focus-visible { border-color: var(--combater-rc-accent); outline: 0; box-shadow: none; }
+.pf2e-combater-reaction-card button.combater-reaction-chip[aria-pressed="true"] { border-color: var(--combater-rc-accent); background: color-mix(in srgb, var(--combater-rc-accent) 18%, transparent); font-weight: 700; }
+.pf2e-combater-reaction-card .combater-reaction-strike { width: 100%; height: 28px; margin: 0; padding: 0 6px; font-size: 12px; }
+/* A list asked for by hand: one compact line per reaction, its Use button at the end. */
+.pf2e-combater-reaction-card[data-manual] .combater-reaction-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "text use" "pick pick"; align-items: center; gap: 5px 8px; }
+.pf2e-combater-reaction-card[data-manual] .combater-reaction-text { grid-area: text; }
+.pf2e-combater-reaction-card[data-manual] .combater-reaction-option > .combater-reaction-actions { grid-area: use; }
+.pf2e-combater-reaction-card[data-manual] .combater-reaction-chips,
+.pf2e-combater-reaction-card[data-manual] .combater-reaction-strike { grid-area: pick; }
+.pf2e-combater-reaction-card[data-manual] button.combater-reaction-use { height: 26px; padding: 0 12px; }
+.pf2e-combater-reaction-card .combater-reaction-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.pf2e-combater-reaction-card button.combater-reaction-use { flex: 1 1 auto; width: auto; height: 30px; min-height: 0; margin: 0; padding: 0 14px; border: 1px solid var(--combater-rc-accent); border-radius: 6px; background: var(--combater-rc-accent); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; box-shadow: none; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease; }
+.pf2e-combater-reaction-card button.combater-reaction-use:hover,
+.pf2e-combater-reaction-card button.combater-reaction-use:focus-visible { background: color-mix(in srgb, var(--combater-rc-accent) 82%, #000); outline: 0; box-shadow: 0 0 0 2px color-mix(in srgb, var(--combater-rc-accent) 35%, transparent); }
+.pf2e-combater-reaction-card .combater-reaction-option[data-confidence="possible"] button.combater-reaction-use { background: transparent; color: var(--combater-rc-accent); }
+.pf2e-combater-reaction-card .combater-reaction-option[data-confidence="possible"] button.combater-reaction-use:hover,
+.pf2e-combater-reaction-card .combater-reaction-option[data-confidence="possible"] button.combater-reaction-use:focus-visible { background: color-mix(in srgb, var(--combater-rc-accent) 16%, transparent); }
+.pf2e-combater-reaction-card button.combater-reaction-skip { flex: none; width: auto; height: 30px; min-height: 0; margin: 0; padding: 0 12px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 6px; background: transparent; color: inherit; font-size: 12px; line-height: 1; opacity: 0.8; box-shadow: none; cursor: pointer; }
+.pf2e-combater-reaction-card button.combater-reaction-skip:hover,
+.pf2e-combater-reaction-card button.combater-reaction-skip:focus-visible { border-color: color-mix(in srgb, currentColor 50%, transparent); opacity: 1; outline: 0; box-shadow: none; }
+.pf2e-combater-reaction-card .combater-reaction-status { display: inline-flex; align-items: baseline; gap: 5px; font-size: 12px; line-height: 1.2; }
+.pf2e-combater-reaction-card .combater-reaction-row:not([data-state="pending"]) { grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 0 8px; padding: 6px 0 2px; }
+.pf2e-combater-reaction-card .combater-reaction-row:not([data-state="pending"]) .combater-reaction-portrait { width: 22px; height: 22px; font-size: 10px; }
+.pf2e-combater-reaction-card .combater-reaction-row:not([data-state="pending"]) .combater-reaction-body { flex-flow: row wrap; align-items: baseline; gap: 0 8px; }
+.pf2e-combater-reaction-card .combater-reaction-row:not([data-state="pending"]) .combater-reaction-who { margin: 0; }
+.pf2e-combater-reaction-card .combater-reaction-row[data-state="used"] .combater-reaction-status { color: #3f8a5f; font-weight: 700; }
+.pf2e-combater-reaction-card .combater-reaction-row[data-state="skipped"],
+.pf2e-combater-reaction-card .combater-reaction-row[data-state="expired"] { opacity: 0.55; }
 
 /* Who learns the ticked facts: the whole party, or any characters (cards toggle). */
 .pf2e-combater-intel-window .combater-intel-audience { display: grid; gap: 6px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid #343a43; border-radius: 8px; background: #1f2227; }

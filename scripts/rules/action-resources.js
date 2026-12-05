@@ -128,6 +128,10 @@ function spellResource(action) {
     String(action?.source ?? '').startsWith('spell') ||
     action?.item?.type === 'spell';
 
+  // An amped psi cantrip spends a Focus Point; unamped it is free like any cantrip.
+  if (action?.psiAmp) {
+    return { kind: 'focus', poolKey: 'focus', ...spellResourceCounts(action?.ampResource ?? { remaining: null, max: null }) };
+  }
   if (
     type === 'cantrip' ||
     action?.isCantrip === true ||

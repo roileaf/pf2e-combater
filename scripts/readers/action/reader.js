@@ -785,7 +785,7 @@ function stripEnrichment(value) {
     .replace(/@[A-Za-z]+\{([^}]*)\}/g, "$1");
 }
 
-function readTrigger(item) {
+export function readTrigger(item) {
   const explicit = systemValue(item?.system?.trigger ?? item?.trigger);
   if (explicit) return normalizeWhitespace(stripEnrichment(explicit));
 

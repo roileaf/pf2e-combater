@@ -13,6 +13,7 @@ import { executeCommanderTactic } from "../../integrations/commanderer.js";
 import { summonsAssistantHandlesSpell } from "../../integrations/summons-assistant.js";
 import { readDamageProfile } from "../spell/classifier.js";
 import { heightenedSpellForRank } from "../spell/heightening.js";
+import { applyAmpForCast, isPsiCantrip } from "../../readers/psi-cantrips.js";
 
 function numeric(value, fallback = null) {
   const number = Number(value);
@@ -240,7 +241,13 @@ function messageMatchesCast(message, actor, item) {
 
 // Whether the spell's casting resource is available before casting. Returns true (castable),
 // false (resource confirmed empty), or null (unknown/free; let PF2e judge).
+function focusPointsLeft(actor) {
+  const points = numeric(systemValue(actor?.system?.resources?.focus?.value), null);
+  return Number.isFinite(points) ? points > 0 : null;
+}
+
 function spellCastResourceSufficient(actor, entry, item, action) {
+  if (action?.psiAmp) return focusPointsLeft(actor);
   if (isCantripSpell(item)) return true;
   const prepared = String(systemValue(entry?.system?.prepared) ?? "").toLowerCase();
   if (prepared === "focus") {
@@ -375,34 +382,56 @@ async function executeNativeItem({ actor, action, event }) {
   const commanderOrder = await executeCommanderTactic(item, actor);
   if (commanderOrder) return commanderOrder;
   const entry = findSpellcastingEntry(actor, action);
-  if (typeof entry?.cast === "function") {
-    const spell = spellForPlannedActions(item, action);
-    if (!spell) return { spellCast: true, castFailed: true, variantUnavailable: true };
-    const resourceOk = spellCastResourceSufficient(actor, entry, item, action);
-    let castMessage = null;
-    let resolveCastMessage = null;
-    const castMessagePromise = new Promise((resolve) => { resolveCastMessage = resolve; });
-    const onCreate = (message) => {
-      if (castMessage) return;
-      if (messageMatchesCast(message, actor, item)) castMessage = message;
-      if (castMessage) resolveCastMessage?.(castMessage);
-    };
-    const hookId = globalThis.Hooks?.on?.("createChatMessage", onCreate) ?? null;
-    try {
-      const returned = await pf2eRuntime.castSpell(entry, spell, {
-        event,
-        rank: action?.castRank ?? action?.rank,
-        slotId: action?.slotId ?? action?.location,
-      });
-      if (!castMessage && returned && typeof returned === "object" && messageMatchesCast(returned, actor, item)) castMessage = returned;
-      // The card can post well after cast() returns (seen live: 3 seconds, with other modules
-      // wrapping the cast). Damage is rolled after it, so wait for it rather than roll first.
-      if (!castMessage && hookId != null) castMessage = await waitForChatMessage(castMessagePromise, SPELL_CARD_WAIT_MS) ?? null;
-    } finally {
-      if (hookId != null) globalThis.Hooks?.off?.("createChatMessage", hookId);
-    }
-    return { spellCast: true, message: castMessage, castFailed: resourceOk === false, castSpell: spell };
+  if (typeof entry?.cast === "function" && isPsiCantrip(item)) return castPsiCantrip({ actor, action, event, entry });
+  if (typeof entry?.cast === "function") return castSpellFromEntry({ actor, action, event, entry, item });
+  return executeNonSpellItem({ actor, action, event, item });
+}
+
+// The actor's amp toggles decide whether PF2e amps the cast (and spends the Focus Point), so they are
+// set to what the step planned for the cast and put back after.
+async function castPsiCantrip({ actor, action, event, entry }) {
+  const amp = action?.psiAmp ?? null;
+  if (amp && focusPointsLeft(actor) === false) return { spellCast: true, castFailed: true };
+  const restore = await applyAmpForCast(actor, amp);
+  try {
+    // Toggling re-prepares the actor: read the spell again so the cast sees the amp.
+    const item = actor?.items?.get?.(action?.item?.id) ?? action?.item;
+    return await castSpellFromEntry({ actor, action: { ...action, item }, event, entry, item });
+  } finally {
+    await restore();
   }
+}
+
+async function castSpellFromEntry({ actor, action, event, entry, item }) {
+  const spell = spellForPlannedActions(item, action);
+  if (!spell) return { spellCast: true, castFailed: true, variantUnavailable: true };
+  const resourceOk = spellCastResourceSufficient(actor, entry, item, action);
+  let castMessage = null;
+  let resolveCastMessage = null;
+  const castMessagePromise = new Promise((resolve) => { resolveCastMessage = resolve; });
+  const onCreate = (message) => {
+    if (castMessage) return;
+    if (messageMatchesCast(message, actor, item)) castMessage = message;
+    if (castMessage) resolveCastMessage?.(castMessage);
+  };
+  const hookId = globalThis.Hooks?.on?.("createChatMessage", onCreate) ?? null;
+  try {
+    const returned = await pf2eRuntime.castSpell(entry, spell, {
+      event,
+      rank: action?.castRank ?? action?.rank,
+      slotId: action?.slotId ?? action?.location,
+    });
+    if (!castMessage && returned && typeof returned === "object" && messageMatchesCast(returned, actor, item)) castMessage = returned;
+    // The card can post well after cast() returns (seen live: 3 seconds, with other modules
+    // wrapping the cast). Damage is rolled after it, so wait for it rather than roll first.
+    if (!castMessage && hookId != null) castMessage = await waitForChatMessage(castMessagePromise, SPELL_CARD_WAIT_MS) ?? null;
+  } finally {
+    if (hookId != null) globalThis.Hooks?.off?.("createChatMessage", hookId);
+  }
+  return { spellCast: true, message: castMessage, castFailed: resourceOk === false, castSpell: spell };
+}
+
+async function executeNonSpellItem({ actor, action, event, item }) {
   if (typeof action?.generatedAction?.use === "function") return action.generatedAction.use({ event });
   if (typeof item?.use === "function") {
     const before = consumableUseSnapshot(item);

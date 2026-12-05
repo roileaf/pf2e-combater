@@ -15,3 +15,6 @@ docs/
 
 # Quality sweep: cached PF2e iconics extract + results (Paizo data, never commit)
 scripts/dev/quality-sweep/.cache/
+
+# Reaction audit: extracted compendium reactions (Paizo/WotC data, never commit)
+scripts/dev/reaction-audit/.cache/

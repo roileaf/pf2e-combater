@@ -48,6 +48,11 @@ try {
   globalThis.canvas = { grid: { size: 100, isGridless: false } };
   globalThis.fromUuid = async () => ({ uuid: "Compendium.test.Item.rage-effect", slug: "effect-rage", isOfType: () => true, toObject: () => ({ system: {} }) });
   registerSettings();
+  // A setting registered under a key missing from SETTINGS throws in Foundry and stops init.
+  assert.deepEqual([...registered.keys()].filter((key) => key.endsWith(".undefined")), []);
+  for (const [key, scope] of [["reactionPrompts", "world"], ["reactionPromptsPossible", "world"], ["reactionPromptsShown", "client"]]) {
+    assert.equal(registered.get(`${MODULE_ID}.${SETTINGS[key]}`)?.scope, scope, `${key} is registered`);
+  }
   assert.equal(registered.get(`${MODULE_ID}.${SETTINGS.flankingSizeRule}`).scope, "world");
   assert.equal(registered.get(`${MODULE_ID}.${SETTINGS.raisePcShieldsWhenDefending}`).default, false);
   assert.equal(registered.get(`${MODULE_ID}.${SETTINGS.enrageBarbariansAtCombatStart}`).default, false);

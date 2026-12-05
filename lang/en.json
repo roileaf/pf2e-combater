@@ -275,6 +275,23 @@
         "Name": "Reactions before a creature's first turn",
         "Hint": "On: every creature can use its reaction from the start of the encounter. Off: a creature gets its reaction only when its first turn starts, so before then it can't Shield Block, Reactive Strike and so on."
       },
+      "ReactionPrompts": {
+        "Name": "Reaction prompts in chat",
+        "Hint": "When something happens that a creature's reaction can answer (an enemy leaves its reach, it is hit, an ally is about to take damage), its owner gets a chat card with a Use button. Needs a GM connected. Off while the PF2e Reaction module is active, so the two never prompt for the same thing.",
+        "Choices": {
+          "All": "Players and GM",
+          "Players": "Players only",
+          "Off": "Off"
+        }
+      },
+      "ReactionPromptsPossible": {
+        "Name": "Reaction prompts: include \"may apply\"",
+        "Hint": "On: reactions Combater has no exact rule for are still offered when their Trigger text fits what happened, marked \"May apply\". Off: only reactions Combater is sure about."
+      },
+      "ReactionPromptsShown": {
+        "Name": "Show reaction prompts to me",
+        "Hint": "Off: reaction prompt cards are hidden in your chat log."
+      },
       "RaisePcShieldsWhenDefending": {
         "Name": "Raise PC shields when Defending",
         "Hint": "At combat start, raise a held, usable shield for each PC using the Defend exploration activity. Works without opening the Combater panel."
@@ -539,7 +556,8 @@
       "StaleRemoveMany": "Remove them",
       "StaleRefill": "Auto-fill again",
       "MinimalIdleExploring": "Out of combat · {name}",
-      "MinimalIdlePlanning": "Planning · {name}"
+      "MinimalIdlePlanning": "Planning · {name}",
+      "AmpCycle": "{label}. Click to change the amp (1 Focus Point)."
     },
     "Summon": {
       "Choose": "Choose summoned creature and plan placement",
@@ -2161,6 +2179,7 @@
       "ReactionWhen": "When: {trigger}",
       "ReactionGeneric": "A reaction for its trigger.",
       "OpportunityAttackOf": "Opportunity Attack ({weapon})",
+      "OpportunityAttack": "Opportunity Attack",
       "OpportunityTrigger": "A hostile creature you can see moves out of your reach.",
       "ReactionNowTitle": "Reaction now",
       "ReactionHoldTitle": "Hold your reaction",
@@ -2200,6 +2219,79 @@
       "DisadvantageAdjacent": "Disadvantage: {name} is within 5 feet.",
       "DisadvantageLongRange": "Disadvantage: {name} is past normal range.",
       "OffHandName": "Off-hand: {name}"
+    },
+    "Reactions": {
+      "StrikeWith": "Strike with",
+      "MayApply": "May apply",
+      "Use": "Use",
+      "StateUsed": "Used {name}",
+      "TheReaction": "the reaction",
+      "StateSkipped": "Skipped",
+      "StateExpired": "Expired",
+      "Skip": "Skip",
+      "Round": "Round {round}",
+      "CardLabel": "Reaction",
+      "SentenceAttacks": "{name} attacks.",
+      "SentenceCriticallyHits": "{name} critically hits {target}.",
+      "SentenceHits": "{name} hits {target}.",
+      "SentenceMisses": "{name} misses {target}.",
+      "SentenceCriticallyMisses": "{name} critically misses {target}.",
+      "SentenceAttacksTarget": "{name} attacks {target}.",
+      "SomeCreature": "A creature",
+      "SentenceMove": "{name} moves out of reach.",
+      "SentenceMoveNear": "{name} moves nearby.",
+      "SentenceTurnStart": "{name}'s turn begins.",
+      "SentenceTurnEnd": "{name}'s turn ends.",
+      "SentenceInitiative": "{name} rolls initiative.",
+      "SentenceList": "{name}'s reactions.",
+      "ListHint": "List this creature's reactions in chat, to use one whose trigger only you can see.",
+      "ListNoCombatant": "Only a creature in an encounter has a reaction to use.",
+      "ListNone": "{name} has no reactions.",
+      "ListUsed": "{name} has already used their reaction.",
+      "ListBlocked": "{name} cannot use reactions ({reason}).",
+      "SentenceCondition": "{target} becomes {condition}.",
+      "SentenceConditionLost": "{target} is no longer {condition}.",
+      "SentenceCheck": "{name} attempts a check.",
+      "SentenceCheckRedacted": "{name} attempts a check.",
+      "SentenceCheckFails": "{name} fails a check.",
+      "SentenceCheckSucceeds": "{name} succeeds at a check.",
+      "SentenceAttackedRedacted": "{target} is attacked.",
+      "SentenceAttackRedacted": "A creature attacks.",
+      "SentenceDamageRedacted": "{target} is about to take damage.",
+      "SentenceDamageAnyRedacted": "Damage is about to be dealt.",
+      "SentenceDamage": "{name} is about to deal {amount} damage to {target}.",
+      "SentenceDamageAny": "{name} is about to deal {amount} damage.",
+      "SentenceDamageTaken": "{target} takes damage.",
+      "SentenceSpellRedacted": "{name} casts a spell.",
+      "SentenceSpell": "{name} casts {spell}.",
+      "SentenceSaveRedacted": "{name} attempts a saving throw.",
+      "SentenceSaveFails": "{name} fails a saving throw.",
+      "SentenceSave": "{name} attempts a saving throw.",
+      "SentenceActionRedacted": "{name} acts.",
+      "SentenceAction": "{name} uses {action}.",
+      "CardSpeaker": "Reaction",
+      "NoteMaybeStep": "Not if that was a Step.",
+      "NoteCritToHit": "+{bonus} AC turns this critical hit into a hit.",
+      "NoteHitToMiss": "+{bonus} AC turns this hit into a miss.",
+      "NoteStillHits": "+{bonus} AC would not change this result.",
+      "NoteCriticalStays": "A critical hit lands whatever your AC.",
+      "NoteShieldBlock": "Hardness {hardness} against {amount} damage (before resistances).",
+      "StrikeMissing": "That Strike is no longer available.",
+      "NotYours": "You can only use your own creature's reaction.",
+      "ReactionMissing": "{name} is no longer on this creature.",
+      "SentencePerceptionRedacted": "{name} attempts a Perception check.",
+      "SentencePerceptionFails": "{name} fails a Perception check.",
+      "SentencePerception": "{name} attempts a Perception check.",
+      "NoteGuidanceUnknown": "Only if +{bonus} would change the result.",
+      "NoteGuidanceCritFail": "+{bonus} turns this critical failure into a failure.",
+      "NoteGuidanceFail": "+{bonus} turns this failure into a success."
+    },
+    "Psi": {
+      "AmpedName": "{name} (Amped)",
+      "AmpDefault": "Amp",
+      "AmpOff": "No amp",
+      "Amped": "Amped",
+      "NoFocusForAmp": "No Focus Points left to amp this cantrip."
     }
   }
 }

@@ -35,6 +35,7 @@ import {
   sharedDraftPlanUnchanged,
 } from "../../state/draft-plans.js";
 import { actorStrikeOptions, bestReadyStrike } from "../../readers/action/reader.js";
+import { nextAmp } from "../../readers/psi-cantrips.js";
 import { actorMovementOptions, readActorSpeed } from "../../readers/actor-profile.js";
 import { shareDraftPlan } from "../../socket.js";
 import { clearActionPreview, showActionPreview } from "../action/preview.js";
@@ -1270,6 +1271,34 @@ export async function cyclePanelStepWeapon(panel, instanceId) {
   await panel._persistActiveDraftStep({
     ...step,
     weaponId: next.id,
+  });
+  await panel.render({ force: true });
+}
+
+// Off -> Amp -> each alternate amp -> Off on a psi cantrip step. An amp the Focus Points left after
+// the plan's other amped steps can't pay for is skipped.
+export async function cyclePanelStepAmp(panel, instanceId) {
+  if (!panel._canExecuteDraft()) return;
+  if (!panel._context || !instanceId) return;
+  const step = panel._findActiveStep(instanceId) ?? panel._findDraftStep(instanceId);
+  if (!step || String(step?.execution?.status ?? "") === "done") return;
+  const action = panel._findBuilderAction(step.actionKey) ?? step.action ?? null;
+  const options = Array.isArray(action?.ampOptions) ? action.ampOptions : [];
+  if (!options.length) return;
+  const draft = panel._readActiveDraftPlan() ?? {};
+  const otherAmped = Object.values(draft).filter(Array.isArray).flat()
+    .filter((entry) => entry?.instanceId !== instanceId && entry?.psiAmp && String(entry?.execution?.status ?? "") !== "done").length;
+  const remaining = Number(action?.ampResource?.remaining);
+  const affordable = !Number.isFinite(remaining) || remaining - otherAmped > 0;
+  const next = affordable ? nextAmp(step.psiAmp ?? null, options) : null;
+  if (!affordable && !step.psiAmp) {
+    globalThis.ui?.notifications?.warn?.(t("Psi.NoFocusForAmp", "No Focus Points left to amp this cantrip."));
+    return;
+  }
+  await panel._persistActiveDraftStep({
+    ...step,
+    psiAmp: next,
+    ampResource: action?.ampResource ?? null,
   });
   await panel.render({ force: true });
 }

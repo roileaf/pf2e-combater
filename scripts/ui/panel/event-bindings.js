@@ -115,6 +115,12 @@ export function activatePanelRenderBindings(panel, element) {
       panel._cycleStepWeapon(button.dataset.cycleWeapon);
     });
   }
+  for (const button of element.querySelectorAll("[data-cycle-amp]")) {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      panel._cycleStepAmp(button.dataset.cycleAmp);
+    });
+  }
   for (const button of element.querySelectorAll("[data-choose-swap-items]")) {
     button.addEventListener("click", (event) => {
       event.stopPropagation();

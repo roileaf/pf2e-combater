@@ -116,6 +116,19 @@ export async function requestShowKnowledgeReveal(userId, args = {}) {
   }
 }
 
+// PLAYER → active GM: record a reaction prompt row as used or skipped (players can't edit the
+// GM's chat card). Resolves to true/false, or null when no GM is connected.
+export async function requestReactionPromptResolve(args = {}) {
+  const gm = globalThis.game?.users?.activeGM;
+  if (!socket || !gm) return null;
+  try {
+    // executeAsGM runs on any GM's own client; only the active GM may record it.
+    return await socket.executeAsUser("reactionPromptResolve", gm.id, args);
+  } catch (_error) {
+    return null;
+  }
+}
+
 export function shareDraftPlan(payload) {
   if (!socket) return false;
   try {

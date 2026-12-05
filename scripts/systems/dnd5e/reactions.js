@@ -59,6 +59,12 @@ export function reactionAcBonus(item, activity, actor = null) {
   const match = /\badds?\s+(\d+)\s+to\s+(?:its|your|his|her|their)\s+AC\b/i.exec(text)
     ?? /\+(\d+)\s+(?:bonus\s+)?to\s+(?:its|your|his|her|their|the)\s+AC\b/i.exec(text);
   if (match) return Number(match[1]);
+  // 2024 monsters write the number as a lookup of the activity's own roll (Parry: "adds
+  // [[lookup @roll.formula activity=...]] to its AC").
+  if (/\badds?\s+\[\[lookup @roll\.formula[^\]]*\]\]\s+to\s+(?:its|your|his|her|their)\s+AC\b/i.test(text)) {
+    const bonus = Number(activity?.roll?.formula);
+    if (Number.isFinite(bonus) && bonus > 0) return bonus;
+  }
   if (/defensive duelist/.test(name) || /\badd your proficiency bonus to your AC\b/i.test(text)) {
     return numeric(actor?.system?.attributes?.prof, 2);
   }

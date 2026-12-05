@@ -37,6 +37,9 @@ const SETTINGS = {
   componentPlanner: "componentPlanner",
   componentIntel: "componentIntel",
   reactionsBeforeFirstTurn: "reactionsBeforeFirstTurn",
+  reactionPrompts: "reactionPrompts",
+  reactionPromptsPossible: "reactionPromptsPossible",
+  reactionPromptsShown: "reactionPromptsShown",
   combatTrackerActions: "combatTrackerActions",
   autoFillOnTurnStart: "autoFillOnTurnStart",
   runBrowserPicks: "runBrowserPicks",
@@ -55,6 +58,23 @@ export function combatTrackerActions() {
 // Off: a creature gets its reaction only once its first turn of the encounter starts.
 export function reactionsBeforeFirstTurn() {
   return settingOrDefault(SETTINGS.reactionsBeforeFirstTurn, true) !== false;
+}
+
+// Reaction prompts in chat when a trigger happens: "off", "players" (player-owned creatures only)
+// or "all" (the GM's creatures too).
+export function reactionPromptMode() {
+  const mode = settingOrDefault(SETTINGS.reactionPrompts, "all");
+  return ["off", "players", "all"].includes(mode) ? mode : "all";
+}
+
+// Also offer reactions Combater has no exact rule for, judged from their Trigger text.
+export function reactionPromptsPossible() {
+  return settingOrDefault(SETTINGS.reactionPromptsPossible, true) !== false;
+}
+
+// This user's own switch: off hides the prompt cards on their client.
+export function reactionPromptsShown() {
+  return settingOrDefault(SETTINGS.reactionPromptsShown, true) !== false;
 }
 
 // The reveal style of a creature whose Intel the GM hasn't set one for: "exact" or "band".
@@ -472,6 +492,37 @@ export function registerSettings({ decorateFlankingFormGroup, minimalPartsMenu }
     config: true,
     type: Boolean,
     default: true,
+  });
+  game.settings.register(MODULE_ID, SETTINGS.reactionPrompts, {
+    name: "PF2E_COMBATER.Settings.ReactionPrompts.Name",
+    hint: "PF2E_COMBATER.Settings.ReactionPrompts.Hint",
+    scope: "world",
+    config: true,
+    type: String,
+    choices: {
+      all: "PF2E_COMBATER.Settings.ReactionPrompts.Choices.All",
+      players: "PF2E_COMBATER.Settings.ReactionPrompts.Choices.Players",
+      off: "PF2E_COMBATER.Settings.ReactionPrompts.Choices.Off",
+    },
+    default: "all",
+    onChange: () => Hooks.callAll("pf2e-combater.reactionPromptsChanged"),
+  });
+  game.settings.register(MODULE_ID, SETTINGS.reactionPromptsPossible, {
+    name: "PF2E_COMBATER.Settings.ReactionPromptsPossible.Name",
+    hint: "PF2E_COMBATER.Settings.ReactionPromptsPossible.Hint",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+  game.settings.register(MODULE_ID, SETTINGS.reactionPromptsShown, {
+    name: "PF2E_COMBATER.Settings.ReactionPromptsShown.Name",
+    hint: "PF2E_COMBATER.Settings.ReactionPromptsShown.Hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: () => Hooks.callAll("pf2e-combater.reactionPromptsChanged"),
   });
   game.settings.register(MODULE_ID, SETTINGS.combatTrackerActions, {
     name: "PF2E_COMBATER.Settings.CombatTrackerActions.Name",

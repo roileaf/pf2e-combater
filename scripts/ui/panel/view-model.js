@@ -39,6 +39,7 @@ import {
 import { groupActionsByBuilderCategory } from "../action/categories.js";
 import { actionDetailChips, traitChips } from "../action/details.js";
 import { displayStepEntries } from "../display-steps.js";
+import { ampLabel } from "../../readers/psi-cantrips.js";
 
 export const DEFAULT_TAB = "one";
 export const TABS = new Set([...ACTION_BUILDER_TABS, ...DND5E_BUILDER_TABS].map((tab) => tab.id));
@@ -865,6 +866,14 @@ function decorateDraftStep(step, index, { readonly = false, gmExecute = false, r
   const isStrikeAtom = action?.executable === "strike" || action?.source === "strike";
   const canCycleWeapon = Boolean(step?.groupId) && isStrikeAtom && canRunStep && !isExecutionDone && weaponOptions.length > 1;
   const weaponToolTip = t("Panel.WeaponCycle", "Attacking with {label}. Click to change.", { label: weaponToolLabel });
+  const ampOptions = Array.isArray(action?.ampOptions) ? action.ampOptions : [];
+  const psiAmp = step?.psiAmp ?? null;
+  const showAmp = ampOptions.length > 0 && (!isExecutionDone || Boolean(psiAmp));
+  const canCycleAmp = showAmp && canRunStep && !isExecutionDone;
+  const ampToolLabel = ampLabel(psiAmp, ampOptions);
+  const ampToolTip = isExecutionDone
+    ? ampToolLabel
+    : t("Panel.AmpCycle", "{label}. Click to change the amp (1 Focus Point).", { label: ampToolLabel });
   const persistedWhy = whyDetails(step);
   const why = persistedWhy.hasReasons ? persistedWhy : whyDetails(action, display);
   return {
@@ -952,6 +961,11 @@ function decorateDraftStep(step, index, { readonly = false, gmExecute = false, r
     canCycleWeapon,
     weaponToolLabel,
     weaponToolTip,
+    showAmp,
+    canCycleAmp,
+    isAmped: Boolean(psiAmp),
+    ampToolLabel,
+    ampToolTip,
     ...finisherPicker(stepItem(step, action, context), canRunStep),
     canDragStep: canEditStepOrder,
     canRevertStep: !minionPlanAsChildren && isExecutionDone && canRunStep,

@@ -74,6 +74,13 @@ function sundryCountsOffTurnStrikes() {
   }
 }
 
+// Whether Sundry counts this use by itself: a reaction's chat card when it tracks reactions, an
+// off-turn Strike when that option is on. Asking it again would add a second use.
+export function sundryCountsReactionUse({ strike = false } = {}) {
+  if (!globalThis.game?.modules?.get?.(SUNDRY_ID)?.active) return false;
+  return strike ? sundryCountsOffTurnStrikes() : sundryTracksReactions();
+}
+
 // Sundry tracks reactions as an actor effect with a use counter; ask it to count ours.
 async function notifySundryReaction(actor) {
   if (!actor || !globalThis.game?.modules?.get?.(SUNDRY_ID)?.active || !sundryTracksReactions()) return;
@@ -372,7 +379,7 @@ async function performTurnControl(request, senderId) {
     if (request.used === true) {
       if (reactionUsed(holder)) return true;
       await holder.update(reactionSpendChanges(holder, combat.round), { turnEvents: false });
-      await notifySundryReaction(holder.actor);
+      if (request.sundryCounted !== true) await notifySundryReaction(holder.actor);
     } else if (reactionUsed(holder)) {
       await refundReaction(holder);
     }

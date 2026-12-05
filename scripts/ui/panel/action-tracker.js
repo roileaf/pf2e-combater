@@ -8,6 +8,7 @@ import { adjustGuarderReaction, guarderReactionLimit, guarderReactionPool, guard
 import { sendTurnControl } from "./turn-controls.js";
 import { pf2eActionName, t } from "../../i18n.js";
 import { CARD_DIALOG_CLASS, cardPickerHtml, checkedValues } from "../card-picker.js";
+import { postReactionList } from "../../reactions/manual.js";
 
 const QUICKENED_COMMON = [
   { slug: "strike", icon: "fa-hand-fist", tone: "red" },
@@ -139,6 +140,7 @@ function dnd5eTrackerView(context, tracker) {
       ? t("Dnd5e.ForecastHint", "Expected at the start of your next turn: one action, one bonus action, one reaction and your speed.")
       : t("Dnd5e.TrackerHint", "Tracks this turn's action, bonus action, reaction and movement from chat cards, completed steps and token moves."),
     reaction: trackerReactionView(context),
+    reactionListHint: t("Reactions.ListHint", "List this creature's reactions in chat, to use one whose trigger only you can see."),
     pipsHint: t("Dnd5e.PipsHint", "Click: spend · Right-click: refund"),
     spendLabel: t("ActionTracker.Spend", "Spend one action"),
     refundLabel: t("ActionTracker.Refund", "Refund one action"),
@@ -237,6 +239,7 @@ export function actionTrackerView(context) {
       ? t("ActionTracker.ForecastHint", "Expected actions at the start of your next turn, based on current conditions. Auto-fill uses this budget.")
       : t("ActionTracker.Hint", "Tracks this turn's chat cards and completed actions. Use + to refund a reference-only post; use − for an unposted action."),
     reaction: trackerReactionView(context),
+    reactionListHint: t("Reactions.ListHint", "List this creature's reactions in chat, to use one whose trigger only you can see."),
     pipsHint: t("ActionTracker.PipsHint", "Click: spend an action · Right-click: refund one"),
     spendLabel: t("ActionTracker.Spend", "Spend one action"),
     refundLabel: t("ActionTracker.Refund", "Refund one action"),
@@ -291,6 +294,17 @@ export function activateActionTrackerBindings(panel, element) {
       globalThis.ui?.notifications?.warn?.(error.message);
     } finally { delete reaction.dataset.busy; }
   };
+  // The reactions list: every reaction as one chat card, for triggers nothing in Foundry can see.
+  element.querySelector?.("[data-list-reactions]")?.addEventListener("click", async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const id = panel._context?.combatant?.id;
+    try {
+      await postReactionList(globalThis.game?.combat?.combatants?.get?.(id) ?? null);
+    } catch (error) {
+      globalThis.ui?.notifications?.warn?.(error.message);
+    }
+  });
   reaction?.addEventListener("click", (event) => setReaction(event, true));
   reaction?.addEventListener("contextmenu", (event) => setReaction(event, false));
   for (const button of element.querySelectorAll("[data-quickened-allowance]")) button.addEventListener("click", async () => {
