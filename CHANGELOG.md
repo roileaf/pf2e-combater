@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.1.2]
+
+### Fixed
+
+- **D&D 5e monsters that cast reaction spells through a feature were never offered them.** A Mage's Counterspell and Shield come from its Protective Magic feature; they are now offered, and Use casts through the feature so its uses are spent. A monster's spells no longer need to be "prepared".
+- **D&D 5e reaction spells offered at the wrong time.** A spell with no trigger wording of its own was judged from its effect text. Shield, Counterspell, Hellish Rebuke, Absorb Elements and Feather Fall now use their real trigger, and other spells are never guessed.
+- **D&D 5e: walking past a creature gave no Opportunity Attack.** Entering a creature's reach and leaving it in one move now provokes, not only a move that starts inside reach.
+- **D&D 5e: Counterspell was not offered against a spell cast as a reaction** (an enemy's Shield, or another Counterspell).
+- **D&D 5e: damage soaked entirely by temporary hit points** now counts as taking damage (Hellish Rebuke and similar).
+
 ## [3.1.1]
 
 ### Fixed
