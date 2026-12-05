@@ -98,9 +98,11 @@ export function dnd5eMessageEvent(message, combat) {
   const activity = messageActivity(message);
   let kind = MESSAGE_KINDS.get(type) ?? null;
   if (type === "usage") {
-    // A reaction's own card answers a trigger; it is not one.
-    if (system.activation?.type === "reaction" || activity?.activation?.type === "reaction") return null;
-    kind = String(system.item?.type ?? item?.type ?? "") === "spell" ? EVENT_KIND.SPELL_CAST : EVENT_KIND.ACTION_USED;
+    const spell = String(system.item?.type ?? item?.type ?? "") === "spell";
+    // A reaction's own card answers a trigger; it is not one. A spell cast as a reaction is still a
+    // spell being cast (Counterspell answers Shield, or another Counterspell).
+    if (!spell && (system.activation?.type === "reaction" || activity?.activation?.type === "reaction")) return null;
+    kind = spell ? EVENT_KIND.SPELL_CAST : EVENT_KIND.ACTION_USED;
   }
   if (!kind) return null;
   // Initiative, death saves and concentration checks are nobody's trigger.
@@ -156,8 +158,10 @@ let dropCounter = 0;
  */
 export function hpDropEvent({ actor, options, combat } = {}) {
   if (!actor || !combat?.started) return null;
-  const before = numeric(options?.dnd5e?.hp?.value);
-  const now = numeric(actor.system?.attributes?.hp?.value);
+  // Temporary hit points soak damage first: damage they absorb whole is still damage taken.
+  const pool = (hp) => (numeric(hp?.value) === null ? null : numeric(hp.value) + (numeric(hp.temp) ?? 0));
+  const before = pool(options?.dnd5e?.hp);
+  const now = pool(actor.system?.attributes?.hp);
   if (before === null || now === null || now >= before) return null;
   const tokenId = actor.token?.id ?? null;
   const combatant = collectionValues(combat.combatants).find((entry) => (tokenId ? entry.tokenId === tokenId : entry.actorId === actor.id));
@@ -198,6 +202,25 @@ function reactionActivity(item) {
   return list(item?.system?.activities).find((activity) => activity?.activation?.type === "reaction") ?? null;
 }
 
+// A spell a feature casts (a 2024 Mage's Protective Magic casting Counterspell or Shield): dnd5e
+// keeps a copy of the spell on the actor, marked with the cast activity it belongs to.
+function castSource(actor, item) {
+  const match = /\.Item\.([^.]+)\.Activity\.([^.]+)$/.exec(String(item?.flags?.dnd5e?.cachedFor ?? ""));
+  if (!match) return null;
+  const activities = actor?.items?.get?.(match[1])?.system?.activities;
+  return activities?.get?.(match[2]) ?? list(activities).find((activity) => (activity?.id ?? activity?._id) === match[2]) ?? null;
+}
+
+// What the core reaction spells wait for, for a copy of the spell that lost its own wording (the
+// copy a feature casts carries no activation condition).
+const SPELL_TRIGGERS = new Map([
+  ["shield", "when you are hit by an attack roll or targeted by the Magic Missile spell"],
+  ["counterspell", "when you see a creature within 60 feet of yourself casting a spell"],
+  ["hellish-rebuke", "taking damage from a creature that you can see within 60 feet of yourself"],
+  ["absorb-elements", "when you take acid, cold, fire, lightning, or thunder damage"],
+  ["feather-fall", "when you or a creature you can see within 60 feet of you falls"],
+]);
+
 function plain(html) {
   return String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -231,16 +254,22 @@ export function dnd5eActorReactions(actor) {
   for (const item of collectionValues(actor?.items)) {
     const activity = reactionActivity(item);
     if (!activity) continue;
-    // An unprepared spell cannot be cast as a reaction.
-    if (item.type === "spell" && item.system?.prepared === 0 && item.system?.method === "spell") continue;
+    // A character's unprepared spell cannot be cast as a reaction. A monster's spells are all
+    // castable, and a spell a feature casts is never "prepared".
+    const granted = Boolean(item.flags?.dnd5e?.cachedFor);
+    if (item.type === "spell" && !granted && actor?.type === "character" && item.system?.prepared === 0 && item.system?.method === "spell") continue;
+    // The feature that casts those spells has no trigger of its own: its spells are the reactions.
+    if (item.type !== "spell" && list(item.system?.activities).filter((entry) => entry?.activation?.type === "reaction").every((entry) => entry?.type === "cast")) continue;
     reactions.push({
       id: item.id,
       slug: slugify(item.system?.identifier ?? item.name),
       name: item.name ?? "",
       item,
       activityId: activity.id ?? activity._id ?? null,
-      // Monster reactions keep their trigger in the description ("Trigger: ... Response: ...").
-      trigger: reactionTriggerText(item, activity) || plain(item.system?.description?.value),
+      // Monster reactions keep their trigger in the description ("Trigger: ... Response: ..."). A
+      // spell's description is what it does, never what it waits for.
+      trigger: reactionTriggerText(item, activity)
+        || (item.type === "spell" ? SPELL_TRIGGERS.get(slugify(item.system?.identifier ?? item.name)) ?? "" : plain(item.system?.description?.value)),
       traits: [],
       acBonus: reactionAcBonus(item, activity, actor),
     });
@@ -277,7 +306,8 @@ export async function useDnd5eReaction({ actor, option, strikeId = null, event =
     return Array.isArray(rolls) ? rolls.length > 0 : Boolean(rolls);
   }
   const item = actor?.items?.get?.(option?.reactionId) ?? null;
-  const activity = reactionActivity(item);
+  // A spell a feature casts is cast through that feature, which carries its uses.
+  const activity = castSource(actor, item) ?? reactionActivity(item);
   if (!activity) throw Error(t("Reactions.ReactionMissing", "{name} is no longer on this creature.", { name: option?.name ?? "" }));
   const result = await activity.use({ event }, { configure: !event?.shiftKey });
   return result !== null && result !== undefined && result !== false;

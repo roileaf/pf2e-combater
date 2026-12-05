@@ -200,10 +200,11 @@ export const REACTION_RULES = Object.freeze({
   "giant-killer": { match: (event, ctx) => event.kind === EVENT_KIND.STRIKE && ctx.targetIsReactor && ctx.sourceIsEnemy && ctx.distanceFeet <= 5 },
 
   // D&D 5e: a hostile creature you can reach moves out of your reach (every creature has this one).
+  // Walking past counts: in reach at some point of the move, out of it later.
   "opportunity-attack": {
     strike: true,
-    match: (event, ctx) => event.kind === EVENT_KIND.MOVE && ctx.sourceIsEnemy
-      && ctx.moveStartFeet <= ctx.reachFeet && ctx.moveEndFeet > ctx.reachFeet,
+    leavesReach: true,
+    match: (event, ctx) => event.kind === EVENT_KIND.MOVE && ctx.sourceIsEnemy && ctx.pathLeft(ctx.reachFeet),
   },
   // Psi cantrip amp, not an item of its own: see catalog.js. Cast on the ally who rolled.
   "amped-guidance": { castOnSource: true, match: ampedGuidance },

@@ -53,6 +53,19 @@ function pathStops(path, pixelSize) {
 }
 
 /**
+ * Whether the mover went from inside the reactor's reach to outside it (D&D 5e): it stood within
+ * reach at some stop and beyond it at a later one. Walking past a creature counts, as does walking
+ * away; moving around inside its reach, or only walking up to it, does not.
+ */
+export function pathLeavesReach(moverToken, path, reactorToken, reachFeet) {
+  if (!moverToken || !reactorToken || !Array.isArray(path) || path.length < 2) return false;
+  const { pixelSize } = sceneMetrics(moverToken.parent ?? reactorToken.parent);
+  const feet = pathStops(path, pixelSize).map((stop) => feetBetween(moverToken, reactorToken, { positionA: stop }));
+  const inside = feet.findIndex((distance) => distance <= reachFeet);
+  return inside >= 0 && feet.slice(inside + 1).some((distance) => distance > reachFeet);
+}
+
+/**
  * Whether the mover left a square inside the reactor's reach: it stood within reach at some stop
  * other than its last. Walking up to a creature provokes nothing; walking away or past it does.
  */

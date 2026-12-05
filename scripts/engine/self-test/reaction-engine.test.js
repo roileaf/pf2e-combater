@@ -659,7 +659,9 @@ const combatant = (id, actorDoc, tokenDoc) => ({ id, actorId: actorDoc.id, token
     assert.deepEqual([burn.kind, burn.amount, burn.damageTypes], [EVENT_KIND.DAMAGE_ROLL, 9, ["fire", "slashing"]]);
     assert.equal(dnd5eMessageEvent(card("usage", { item: { type: "spell" } }), combat).kind, EVENT_KIND.SPELL_CAST);
     assert.equal(dnd5eMessageEvent(card("usage", { item: { type: "feat" } }), combat).kind, EVENT_KIND.ACTION_USED);
-    assert.equal(dnd5eMessageEvent(card("usage", { item: { type: "spell" }, activation: { type: "reaction" } }), combat), null, "a reaction's own card is not a trigger");
+    assert.equal(dnd5eMessageEvent(card("usage", { item: { type: "feat" }, activation: { type: "reaction" } }), combat), null, "a reaction's own card is not a trigger");
+    assert.equal(dnd5eMessageEvent(card("usage", { item: { type: "spell" }, activation: { type: "reaction" } }), combat).kind, EVENT_KIND.SPELL_CAST,
+      "a spell cast as a reaction is still a spell being cast (Counterspell answers it)");
     const failedSave = dnd5eMessageEvent(card("save", { type: "ability", ability: "dex" }, [d20(4, 6, { options: { target: 13 } })]), combat);
     assert.deepEqual([failedSave.kind, failedSave.outcome], [EVENT_KIND.SAVE, "failure"]);
     assert.equal(dnd5eMessageEvent(card("save", { type: "death" }, [d20(4, 4)]), combat), null);
@@ -685,6 +687,27 @@ const combatant = (id, actorDoc, tokenDoc) => ({ id, actorId: actorDoc.id, token
     assert.equal(listed[0].acBonus, 5);
     assert.match(listed[0].trigger, /hit by an attack roll/);
     assert.deepEqual(dnd5eActorReactions({ ...wizard, items: [bow] }).map((entry) => entry.slug), [], "no melee attack, no Opportunity Attack");
+    // Found live: a 2024 Mage casts Counterspell through its Protective Magic feature. The spell copy
+    // dnd5e keeps on the actor is "unprepared"; it is the reaction, the feature is not, and it is
+    // cast through the feature's own activity.
+    const castCalls = [];
+    const protective = { id: "pm", name: "Protective Magic", type: "feat", system: { description: { value: "The mage casts Counterspell." },
+      activities: new Map([["c1", { id: "c1", type: "cast", activation: { type: "reaction" }, use: async () => { castCalls.push("c1"); return {}; } }]]) } };
+    const granted = { id: "cs", name: "Counterspell", type: "spell", flags: { dnd5e: { cachedFor: ".Item.pm.Activity.c1" } },
+      system: { prepared: 0, method: "spell", activities: { a: { id: "a", type: "save", activation: { type: "reaction", condition: "when you see a creature within 60 feet of yourself casting a spell" }, use: async () => { castCalls.push("own"); return {}; } } } } };
+    const unprepared = { id: "sh2", name: "Shield", type: "spell", system: { prepared: 0, method: "spell", activities: shield.system.activities } };
+    const mageItems = [protective, granted, unprepared];
+    const mage = { id: "m", type: "npc", items: Object.assign(mageItems, { get: (id) => mageItems.find((entry) => entry.id === id) }) };
+    assert.deepEqual(dnd5eActorReactions(mage).map((entry) => entry.slug), ["counterspell", "shield"], "a monster's spells need no preparing");
+    assert.deepEqual(dnd5eActorReactions({ ...mage, type: "character" }).map((entry) => entry.slug), ["counterspell"], "a character's unprepared Shield is left out");
+    await useDnd5eReaction({ actor: mage, option: { reactionId: "cs", name: "Counterspell" } });
+    assert.deepEqual(castCalls, ["c1"], "cast through the feature's activity");
+    // That copy has no trigger wording of its own, and a spell's description says what it does.
+    const bare = (name, description) => dnd5eActorReactions({ id: "b", type: "npc", items: [{ id: "x", name, type: "spell",
+      system: { description: { value: description }, activities: { a: { id: "a", type: "utility", activation: { type: "reaction", condition: "" } } } } }] })[0].trigger;
+    assert.match(bare("Counterspell", "You attempt to interrupt a creature in the process of casting a spell."), /^when you see a creature within 60 feet/);
+    assert.match(bare("Shield", "Until the start of your next turn, you have a +5 bonus to AC."), /^when you are hit by an attack roll/);
+    assert.equal(bare("Homebrew Ward", "Until the start of your next turn, you take no damage."), "", "an unknown spell is never guessed from its effect");
     assert.deepEqual(dnd5eMeleeAttacks(wizard).map((attack) => [attack.id, attack.reach]), [["sword", 5]]);
     assert.equal(dnd5eMeleeReach({ ...wizard, items: [sword, glaive] }), 10);
 
@@ -707,6 +730,12 @@ const combatant = (id, actorDoc, tokenDoc) => ({ id, actorId: actorDoc.id, token
     assert.deepEqual(answers(moveTriggerEvent({ token: foe, path: [{ x: 100, y: 0 }, { x: 100, y: 100 }], combat: battle })), [],
       "moving around inside reach provokes nothing in 5e");
     assert.deepEqual(answers(moveTriggerEvent({ token: foe, path: [{ x: 600, y: 0 }, { x: 100, y: 0 }], combat: battle })), []);
+    assert.deepEqual(answers(moveTriggerEvent({ token: foe, path: [{ x: 600, y: 100 }, { x: -600, y: 100 }], combat: battle })), ["opportunity-attack"],
+      "walking past: into reach and out again in one move");
+    assert.deepEqual(answers(moveTriggerEvent({ token: foe, path: [{ x: 600, y: 300 }, { x: -600, y: 300 }], combat: battle })), [], "passing out of reach");
+    // Damage that temporary hit points absorb whole is still damage taken.
+    assert.equal(hpDropEvent({ actor: { id: "w", system: { attributes: { hp: { value: 20, temp: 0 } } } }, options: { dnd5e: { hp: { value: 20, temp: 5 } } }, combat: battle }).amount, 5);
+    assert.equal(hpDropEvent({ actor: { id: "w", system: { attributes: { hp: { value: 20, temp: 5 } } } }, options: { dnd5e: { hp: { value: 20, temp: 0 } } }, combat: battle }), null, "gaining temporary hit points");
 
     const attackOn = (natural, total) => dnd5eMessageEvent({
       ...card("attack", { targets: [{ token: "Scene.s.Token.wiz", actor: "Actor.w", ac: 15 }], activity: { uuid: "Actor.o.Item.axe.Activity.a" } }, [d20(natural, total)]),

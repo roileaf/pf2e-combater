@@ -7,7 +7,7 @@ import { reactionsBeforeFirstTurn as reactionsBeforeFirstTurnSetting } from "../
 import { reactionUsed as reactionUsedDefault } from "../state/turn-controls.js";
 import { actorReactions as actorReactionsDefault } from "./catalog.js";
 import { EVENT_KIND } from "./events.js";
-import { feetBetween, pathPassesWithin } from "./geometry.js";
+import { feetBetween, pathLeavesReach, pathPassesWithin } from "./geometry.js";
 import { possibleMatch, ruleFor } from "./rules.js";
 import { isDnd5e } from "../system.js";
 import { dnd5eMeleeAttacks, dnd5eMeleeReach } from "../systems/dnd5e/reaction-prompts.js";
@@ -132,6 +132,8 @@ export function matchReactions(event, combat, deps = {}) {
       isAlly: (other, otherToken = null) => Boolean(other && other !== actor && alliance && allianceOf(other, otherToken) === alliance),
       isEnemy: (other, otherToken = null) => opposed(allianceOf(other, otherToken)),
       pathPassed: (feet) => event.kind === EVENT_KIND.MOVE && Boolean(sourceToken) && pathPassesWithin(sourceToken, event.path, token, feet),
+      // D&D 5e: the mover was inside that reach and then beyond it.
+      pathLeft: (feet) => event.kind === EVENT_KIND.MOVE && Boolean(sourceToken) && pathLeavesReach(sourceToken, event.path, token, feet),
       // Where a move began and ended, measured from this creature.
       moveStartFeet: moved ? feetBetween(sourceToken, token, { positionA: event.path[0] }) : Infinity,
       moveEndFeet: moved ? feetBetween(sourceToken, token, { positionA: event.path.at(-1) }) : Infinity,
@@ -158,7 +160,7 @@ export function matchReactions(event, combat, deps = {}) {
       let strikes = [];
       if (rule?.strike) {
         const reaches = (feet) => (event.kind === EVENT_KIND.MOVE && rule.strikeTarget !== "target"
-          ? ctx.pathPassed(feet)
+          ? (rule.leavesReach ? ctx.pathLeft(feet) : ctx.pathPassed(feet))
           : Boolean(strikeTarget) && feetBetween(strikeTarget, token) <= feet);
         strikes = strikesFor(actor, reaches);
         // Its reach said yes but no weapon in hand gets there: nothing to strike with.
