@@ -96,15 +96,35 @@ function ampedGuidance(event, ctx) {
   };
 }
 
-// A champion's reaction: an enemy is about to damage an ally, both within 15 feet of the champion.
-function championAlly(event, ctx) {
-  if (event.kind !== EVENT_KIND.DAMAGE_ROLL || !ctx.sourceIsEnemy || ctx.targetIsReactor) return false;
-  if (!(ctx.distanceFeet <= CHAMPION_RANGE)) return false;
-  return ctx.targets.some((target) => ctx.isAlly(target.actor, target.token) && ctx.feetTo(target.token) <= CHAMPION_RANGE);
+// The champion's aura: 15 feet, or whatever the sheet's aura says (Expand Aura, a larger NPC aura).
+export function championAuraFeet(actor) {
+  const auras = actor?.auras;
+  const aura = auras?.get?.("champions-aura") ?? auras?.["champions-aura"] ?? null;
+  const radius = Number(aura?.radius);
+  return Number.isFinite(radius) && radius > 0 ? radius : CHAMPION_RANGE;
+}
+
+// Damage a champion answers: the roll, or (an area spell's roll names no target) the damage landing.
+function championDamage(event) {
+  if (event.kind === EVENT_KIND.DAMAGE_ROLL) return true;
+  if (event.kind !== EVENT_KIND.DAMAGE_TAKEN) return false;
+  return { note: t("Reactions.NoteDamageApplied", "This damage was already applied.") };
+}
+
+// A champion's reaction: an enemy damages an ally, both inside the champion's aura.
+function championAlly(event, ctx, { conditions = null } = {}) {
+  const held = event.kind === EVENT_KIND.CONDITION && event.lost !== true && Boolean(conditions?.some((slug) => event.conditions?.includes(slug)));
+  const result = held || championDamage(event);
+  if (!result || !ctx.sourceIsEnemy || ctx.targetIsReactor) return false;
+  const aura = championAuraFeet(ctx.reactor.actor);
+  if (!(ctx.distanceFeet <= aura)) return false;
+  return ctx.targets.some((target) => ctx.isAlly(target.actor, target.token) && ctx.feetTo(target.token) <= aura) ? result : false;
 }
 
 function championSelf(event, ctx) {
-  return event.kind === EVENT_KIND.DAMAGE_ROLL && ctx.sourceIsEnemy && ctx.targetIsReactor && ctx.distanceFeet <= CHAMPION_RANGE;
+  const result = championDamage(event);
+  if (!result || !ctx.sourceIsEnemy || !ctx.targetIsReactor) return false;
+  return ctx.distanceFeet <= championAuraFeet(ctx.reactor.actor) ? result : false;
 }
 
 function riposte(event, ctx) {
@@ -141,9 +161,10 @@ export const REACTION_RULES = Object.freeze({
 
   "retributive-strike": { match: championAlly },
   "glimpse-of-redemption": { match: championAlly },
-  "liberating-step": { match: championAlly },
+  // Liberating Step also answers an enemy grabbing or restraining the ally.
+  "liberating-step": { match: (event, ctx) => championAlly(event, ctx, { conditions: ["grabbed", "restrained"] }) },
   "flash-of-grandeur": { match: championAlly },
-  "iron-repercussions": { match: championAlly },
+  "iron-command": { match: championSelf },
   "selfish-shield": { match: championSelf },
   "destructive-vengeance": { match: championSelf },
 
@@ -199,17 +220,22 @@ export const REACTION_RULES = Object.freeze({
 
 const VARIANT = /^(.*\S)\s*\([^()]*\)\s*$/;
 
+const nameKey = (name) => String(name ?? "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
 /**
  * The curated rule for a reaction. "Attack of Opportunity (Jaws Only)" and "Guardian's Deflection
- * (Fighter)" follow the rule of the name before the parentheses; "Reactive Shield Arm" is its own
- * ability and does not follow Reactive Shield.
+ * (Fighter)" follow the rule of the name before the parentheses, and a deific champion's "Exalted
+ * Retributive Strike" the rule of the reaction it exalts; "Reactive Shield Arm" is its own ability
+ * and does not follow Reactive Shield.
  */
 export function ruleFor(slug, name = "") {
   const key = String(slug ?? "");
   if (REACTION_RULES[key]) return REACTION_RULES[key];
+  const exalted = /^exalted-(.+)$/.exec(key)?.[1] ?? /^exalted-(.+)$/.exec(nameKey(name))?.[1];
+  if (exalted && REACTION_RULES[exalted]) return REACTION_RULES[exalted];
   const base = VARIANT.exec(String(name ?? ""))?.[1];
   if (!base) return null;
-  return REACTION_RULES[base.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")] ?? null;
+  return REACTION_RULES[nameKey(base)] ?? null;
 }
 
 // --- Reactions without a curated rule: read from their Trigger text --------------------------------

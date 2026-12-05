@@ -2276,6 +2276,7 @@
       "NoteStillHits": "+{bonus} AC would not change this result.",
       "NoteCriticalStays": "A critical hit lands whatever your AC.",
       "NoteShieldBlock": "Hardness {hardness} against {amount} damage (before resistances).",
+      "NoteDamageApplied": "This damage was already applied.",
       "StrikeMissing": "That Strike is no longer available.",
       "NotYours": "You can only use your own creature's reaction.",
       "ReactionMissing": "{name} is no longer on this creature.",

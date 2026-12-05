@@ -68,6 +68,29 @@ function promptKeys(event, match) {
   return keys;
 }
 
+// One key per creature a damage event lands on, for a reaction Combater is sure about.
+function damageKeys(event, match) {
+  if (match.confidence !== "certain") return [];
+  return event.targets.map((target) => `${event.stamp}|damage|${match.combatantId}|${match.reactionId}|${target.tokenId ?? target.actorId ?? ""}`);
+}
+
+/**
+ * A damage roll that named its target was already asked about: the "damage taken" card that
+ * follows it is the same damage and asks nothing. Each roll covers one such card.
+ */
+export function damageAlreadyAsked(store, event, match) {
+  if (event.kind !== EVENT_KIND.DAMAGE_TAKEN) return false;
+  const asked = damageKeys(event, match).filter((key) => store.damageAsked?.has(key));
+  for (const key of asked) store.damageAsked.delete(key);
+  return asked.length > 0;
+}
+
+export function rememberDamageAsked(store, event, match) {
+  if (event.kind !== EVENT_KIND.DAMAGE_ROLL) return;
+  store.damageAsked ??= new Set();
+  for (const key of damageKeys(event, match)) store.damageAsked.add(key);
+}
+
 /** A reactor is asked about a reaction once per action (a Strike and its damage are one action). */
 export function shouldPrompt(store, event, match) {
   return !promptKeys(event, match).some((key) => store.prompted.has(key));
@@ -185,11 +208,14 @@ async function processEvent(event, combat) {
   carryDamageTypes(store, event);
 
   const matches = matchReactions(event, combat, { includePossible: reactionPromptsPossible() })
-    .filter((match) => shouldPrompt(store, event, match));
+    .filter((match) => shouldPrompt(store, event, match) && !damageAlreadyAsked(store, event, match));
   if (!matches.length) return;
   // Only a curated rule knows the mover left someone's reach; a read trigger may be about arriving.
   if (event.kind === EVENT_KIND.MOVE && !matches.some((match) => match.confidence === "certain")) event.moveNear = true;
-  for (const match of matches) rememberPrompt(store, event, match);
+  for (const match of matches) {
+    rememberPrompt(store, event, match);
+    rememberDamageAsked(store, event, match);
+  }
   const messages = await createPromptMessages(promptSpecs(event, matches, promptDeps(event, combat)));
   if (messages.length) store.cards.set(key, [...(store.cards.get(key) ?? []), ...messages.map((message) => message.id)]);
 }
@@ -258,9 +284,23 @@ function onConditionGained(document, wanted, lost = false) {
   enqueue(conditionTriggerEvent({ combat: fight.combat, combatant: fight.combatant, conditions: gained.slugs, name: gained.name, id: document.id, lost }), fight.combat);
 }
 
+// Each combatant's initiative as last seen here: only the first value is a roll. Later changes are
+// the tracker being reordered (Delay, a creature dropping to 0 HP, the GM dragging a row).
+const knownInitiative = new Map();
+
+/** Whether this initiative change is the creature's initiative being rolled, not a reordering. */
+export function initiativeRolled(known, combatant, changed, started) {
+  if (!combatant?.id || changed?.initiative === undefined) return false;
+  // Unseen before in a fight already under way (the GM reloaded): it rolled long ago.
+  const previous = known.has(combatant.id) ? known.get(combatant.id) : (started ? undefined : null);
+  known.set(combatant.id, changed.initiative);
+  return previous === null && changed.initiative !== null;
+}
+
 function onCombatantUpdate(combatant, changed) {
-  if (!enabled() || changed?.initiative === undefined || changed.initiative === null) return;
   const combat = combatant?.parent ?? combatant?.combat ?? null;
+  const rolled = initiativeRolled(knownInitiative, combatant, changed, combat?.started === true);
+  if (!rolled || !enabled()) return;
   if (combat) enqueue(initiativeTriggerEvent({ combat, combatant }), combat);
 }
 
@@ -387,6 +427,11 @@ export function registerReactionEngineHooks() {
       console.warn(`${MODULE_ID} | reaction engine`, error);
     }
   });
+  // A creature joining a fight has no initiative yet: its first one is a roll.
+  Hooks.on("createCombatant", (combatant) => {
+    if (combatant?.id) knownInitiative.set(combatant.id, combatant.initiative ?? null);
+  });
+  Hooks.on("deleteCombatant", (combatant) => knownInitiative.delete(combatant?.id));
   Hooks.on("updateCombatant", (combatant, changed) => {
     try {
       onCombatantUpdate(combatant, changed);

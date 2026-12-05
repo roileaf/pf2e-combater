@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { EVENT_KIND, actionKey, conditionTriggerEvent, initiativeTriggerEvent, liveStamp, messageTriggerEvent, moveTriggerEvent, turnStamp, turnTriggerEvent } from "../../reactions/events.js";
 import { feetBetween, pathPassesWithin } from "../../reactions/geometry.js";
 import { matchReactions } from "../../reactions/matcher.js";
-import { ruleFor } from "../../reactions/rules.js";
+import { championAuraFeet, ruleFor } from "../../reactions/rules.js";
 import { PERCEIVE, eventSentence, promptSpecs } from "../../reactions/prompt.js";
 import { cardHtml, rowState } from "../../reactions/card.js";
 import { resolvedRows } from "../../reactions/use.js";
-import { carryDamageTypes, gainedConditions, createPromptStore, forgetAction, movementPath, movementProvokes, reactionEngineEnabled, rememberPrompt, sequenceAction, shouldPrompt, turnEvents } from "../../reactions/engine.js";
+import { carryDamageTypes, damageAlreadyAsked, initiativeRolled, rememberDamageAsked, gainedConditions, createPromptStore, forgetAction, movementPath, movementProvokes, reactionEngineEnabled, rememberPrompt, sequenceAction, shouldPrompt, turnEvents } from "../../reactions/engine.js";
 import { parseTrigger, triggerPart } from "../../reactions/trigger-text.js";
 import { reactionListBlock, reactionListFlag } from "../../reactions/manual.js";
 import { dnd5eActorReactions, dnd5eMeleeAttacks, dnd5eMeleeReach, dnd5eMessageEvent, hpDropEvent, useDnd5eReaction } from "../../systems/dnd5e/reaction-prompts.js";
@@ -246,6 +246,59 @@ const combatant = (id, actorDoc, tokenDoc) => ({ id, actorId: actorDoc.id, token
   assert.equal(matchReactions(damageOn("shd"), shieldFight, deps()).length, 0, "shield not raised");
   shieldActor.attributes.shield.raised = true;
   assert.equal(matchReactions(damageOn("rog"), shieldFight, deps()).length, 0, "someone else is damaged");
+
+  // Champion reactions: an enemy damages an ally (or the champion), everyone inside the aura.
+  const championActor = actor("p", "party", [
+    reactionItem("ret", "Retributive Strike"), reactionItem("lib", "Liberating Step"),
+    reactionItem("iron", "Iron Command"), reactionItem("exalt", "Exalted Retributive Strike"),
+  ]);
+  const championToken = doc("chm", 100, 300);
+  const championFight = { ...fight, combatant: fight.combatants[2], combatants: [...fight.combatants, combatant("cp", championActor, championToken)] };
+  const slugsFor = (event) => matchReactions(event, championFight, deps()).filter((match) => match.combatantId === "cp").map((match) => match.slug).toSorted();
+  const hurt = (targetToken, extra = {}) => messageTriggerEvent(message({ type: "damage-roll", target: { token: `Scene.s.Token.${targetToken}` } },
+    { rolls: [{ total: 9, instances: [{ type: "slashing" }] }], ...extra }), championFight);
+  assert.deepEqual(slugsFor(hurt("rog")), ["exalted-retributive-strike", "liberating-step", "retributive-strike"], "an ally is damaged");
+  assert.equal(matchReactions(hurt("rog"), championFight, deps()).find((match) => match.slug === "retributive-strike").confidence, "certain");
+  assert.deepEqual(slugsFor(hurt("chm")), ["iron-command"], "the champion is damaged: Iron Command, by its exact rule");
+  assert.equal(ruleFor("iron-repercussions"), null, "Iron Repercussions is a feat, not a reaction");
+  // Outside the aura nothing is offered, until the aura on the sheet says it is wider.
+  championToken.x = 800;
+  assert.deepEqual(slugsFor(hurt("rog")), [], "25 feet from the enemy");
+  championActor.auras = new Map([["champions-aura", { radius: 40 }]]);
+  assert.deepEqual(slugsFor(hurt("rog")), ["exalted-retributive-strike", "liberating-step", "retributive-strike"], "Expand Aura");
+  assert.equal(championAuraFeet(championActor), 40);
+  assert.equal(championAuraFeet({}), 15);
+  championActor.auras = undefined;
+  championToken.x = 100;
+  // An area spell's damage roll names nobody: the damage landing on the ally is the trigger.
+  const landed = messageTriggerEvent({ id: "dt1", flags: { pf2e: { context: { type: "damage-taken" }, appliedDamage: { isHealing: false } } },
+    speaker: { token: "rog", actor: "r" }, whisper: [], rolls: [] }, championFight);
+  assert.equal(landed.kind, EVENT_KIND.DAMAGE_TAKEN);
+  const afterward = matchReactions(landed, championFight, deps()).filter((match) => match.combatantId === "cp");
+  assert.deepEqual(afterward.map((match) => match.slug).toSorted(), ["exalted-retributive-strike", "liberating-step", "retributive-strike"]);
+  assert.match(afterward[0].note, /already applied/);
+  // The damage of a roll that was asked about is not asked about again when it lands, once.
+  const asked = createPromptStore();
+  const retributive = matchReactions(hurt("rog"), championFight, deps()).find((match) => match.slug === "retributive-strike");
+  assert.equal(damageAlreadyAsked(asked, landed, retributive), false, "nothing was asked yet");
+  rememberDamageAsked(asked, hurt("rog"), retributive);
+  assert.equal(damageAlreadyAsked(asked, landed, retributive), true);
+  assert.equal(damageAlreadyAsked(asked, landed, retributive), false, "a second lot of damage is a new trigger");
+  // Liberating Step also answers the ally being grabbed or restrained, nothing else does.
+  const gains = (slug, lost = false) => conditionTriggerEvent({ combat: championFight, combatant: championFight.combatants[1], conditions: [slug], lost });
+  assert.deepEqual(slugsFor(gains("grabbed")), ["liberating-step"]);
+  assert.deepEqual(slugsFor(gains("restrained")), ["liberating-step"]);
+  assert.deepEqual(slugsFor(gains("frightened")), []);
+  assert.deepEqual(slugsFor(gains("grabbed", true)), [], "no longer grabbed");
+
+  // Initiative: only a creature's first value is a roll; later changes reorder the tracker.
+  const seen = new Map();
+  assert.equal(initiativeRolled(seen, { id: "x" }, { initiative: 17 }, false), true, "rolled before the fight");
+  assert.equal(initiativeRolled(seen, { id: "x" }, { initiative: 12 }, true), false, "moved in the order (Delay, dropping to 0 HP)");
+  assert.equal(initiativeRolled(seen, { id: "y" }, { initiative: 9 }, true), false, "first seen mid-fight after a reload");
+  seen.set("z", null);
+  assert.equal(initiativeRolled(seen, { id: "z" }, { initiative: 14 }, true), true, "joined mid-fight and rolled");
+  assert.equal(initiativeRolled(seen, { id: "z" }, { hidden: true }, true), false);
 }
 
 // --- trigger text ---------------------------------------------------------------------------------
